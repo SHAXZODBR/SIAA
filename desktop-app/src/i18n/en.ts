@@ -88,6 +88,7 @@ export const en = {
   'health.analysisFailed': 'Analysis failed — contact IT',
   'health.llmUnavailable': 'Template report — AI assistant unavailable',
   'health.studiesRestored': 'Worklist restored',
+  'health.studiesArrived': 'New studies received',
 
   // ─── API error messages (describeApiError) ─────────────────────────────
   'error.network': 'Cannot reach the AI server',

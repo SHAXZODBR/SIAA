@@ -91,6 +91,7 @@ export const uz: Record<I18nKey, string> = {
   'health.analysisFailed': 'Tahlil bajarilmadi — IT xizmatiga murojaat qiling',
   'health.llmUnavailable': 'Shablon hisobot — AI yordamchisi mavjud emas',
   'health.studiesRestored': 'Tekshiruvlar ro‘yxati tiklandi',
+  'health.studiesArrived': 'Yangi tekshiruvlar qabul qilindi',
 
   // ─── API xatolari (describeApiError) ───────────────────────────────────
   'error.network': 'AI serveri bilan aloqa yo‘q',

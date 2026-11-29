@@ -2,6 +2,7 @@ import React, { useEffect, useRef } from 'react';
 import { useAppStore } from './store/appStore';
 import { useKeyboardShortcuts } from './hooks/useKeyboardShortcuts';
 import { getHealth, checkOrthancHealth, listStudies, getStudy } from './services/api';
+import { mergeNewStudies } from './services/worklist';
 import { useT } from './i18n';
 import type { I18nKey } from './i18n';
 
@@ -20,6 +21,7 @@ import HelpModal from './components/HelpModal';
 import Toasts from './components/Toasts';
 
 const HEALTH_POLL_MS = 15000;
+const WORKLIST_POLL_MS = 60000;
 
 const ROLE_KEYS: Record<string, I18nKey> = {
   admin: 'role.admin',
@@ -86,6 +88,26 @@ export default function App() {
         console.warn('Worklist restore failed:', e?.message || e);
       });
   }, [loggedIn, currentUser?.id]);
+
+  // Studies that reach the server by another route (the archive link analyses them on its
+  // own) must appear without a new sign-in: ask for the list once a minute and add what is new.
+  useEffect(() => {
+    if (!loggedIn) return;
+    let cancelled = false;
+    const refresh = async () => {
+      if (!useAppStore.getState().health?.reachable) return;
+      try {
+        const fresh = mergeNewStudies(useAppStore.getState().studies, await listStudies(100));
+        if (cancelled || fresh.added === 0) return;
+        setStudies(fresh.studies);
+        addNotification({ type: 'info', title: t('health.studiesArrived'), message: `${fresh.added}` });
+      } catch (e: any) {
+        console.warn('Worklist refresh failed:', e?.message || e);
+      }
+    };
+    const interval = setInterval(refresh, WORKLIST_POLL_MS);
+    return () => { cancelled = true; clearInterval(interval); };
+  }, [loggedIn]);
 
   // Lazily fetch the persisted AI result for a restored study (GET /study/{id})
   const fetchedDetail = useRef<Set<string>>(new Set());

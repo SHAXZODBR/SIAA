@@ -556,9 +556,9 @@ deliver → import → verify, the ledger, renewals, a new model release for exi
 side is §5.3–§5.4 of `admin_install_guide_en.md`. After every model release, re-provision the bundle
 for each clinic in `data/licenses/ledger.csv`.
 
-From the build Mac, without the `gh` tool: `python packaging/ci_status.py dispatch --clinic` starts that
-build on `main`, `python packaging/ci_status.py status` shows the newest run with the reason of a failed
-job, and `python packaging/ci_status.py artifacts --download <folder outside the repository>` fetches the
+From the build Mac, without the `gh` tool: `/Users/shakhzodbtr/venv/bin/python packaging/ci_status.py dispatch --clinic` starts that
+build on `main`, `/Users/shakhzodbtr/venv/bin/python packaging/ci_status.py status` shows the newest run with the reason of a failed
+job, and `/Users/shakhzodbtr/venv/bin/python packaging/ci_status.py artifacts --download <folder outside the repository>` fetches the
 installers (the artifacts expire after one day). The tool reads the github.com sign-in that `git push`
 uses and never prints it. This build needs no `MODEL_BUNDLE_TOKEN`: the model is not in it.
 

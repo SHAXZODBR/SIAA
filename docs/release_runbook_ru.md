@@ -565,9 +565,9 @@ train/val/tune нет и каждый holdout-id в `val`, есть `tune/` (т�
 §5.3–§5.4 `admin_install_guide_ru.md`. После каждого релиза модели заново подготовьте пакет для каждой
 клиники из `data/licenses/ledger.csv`.
 
-С Mac сборки, без утилиты `gh`: `python packaging/ci_status.py dispatch --clinic` запускает эту сборку
-на `main`, `python packaging/ci_status.py status` показывает последний запуск и причину сбоя задания, а
-`python packaging/ci_status.py artifacts --download <папка вне репозитория>` скачивает установщики
+С Mac сборки, без утилиты `gh`: `/Users/shakhzodbtr/venv/bin/python packaging/ci_status.py dispatch --clinic` запускает эту сборку
+на `main`, `/Users/shakhzodbtr/venv/bin/python packaging/ci_status.py status` показывает последний запуск и причину сбоя задания, а
+`/Users/shakhzodbtr/venv/bin/python packaging/ci_status.py artifacts --download <папка вне репозитория>` скачивает установщики
 (артефакты хранятся одни сутки). Утилита читает тот же вход на github.com, которым пользуется `git push`,
 и никогда его не печатает. Этой сборке `MODEL_BUNDLE_TOKEN` не нужен: модели в ней нет.
 

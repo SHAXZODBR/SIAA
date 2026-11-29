@@ -88,6 +88,7 @@ export const ru: Record<I18nKey, string> = {
   'health.analysisFailed': 'Анализ не выполнен — обратитесь в ИТ-службу',
   'health.llmUnavailable': 'Шаблонный отчёт — ИИ-ассистент недоступен',
   'health.studiesRestored': 'Список исследований восстановлен',
+  'health.studiesArrived': 'Получены новые исследования',
 
   // ─── Ошибки API (describeApiError) ─────────────────────────────────────
   'error.network': 'Нет связи с сервером ИИ',
