@@ -427,7 +427,7 @@ def _log_encryption_report(report: Any) -> None:
         for name, why in failed_map.items():
             # a key_mismatch dir holds only ciphertext (nothing was changed); anything else
             # was rolled back to its plaintext
-            kept = ('ciphertext left untouched' if str(why).startswith('key_mismatch')
+            kept = ('ciphertext left untouched' if str(why).startswith(('key_mismatch', 'licence_required'))
                     else 'rolled back, plaintext kept')
             logger.error(f"ENCRYPTION AT REST FAILED — {name}: {why} — {kept}")
             failed.append(str(name))
@@ -1571,6 +1571,16 @@ def models_import(req: ModelImportRequest, request: Request, admin: dict = Depen
         _import_lock.release()
 
 
+def _analyses_logged_today(today: str) -> int:
+    """Analyses the audit log records for `today` (ISO date). 0 when it cannot be read."""
+    try:
+        from src.inference.auth_routes import db as _db
+        return int(_db.count_audit_actions_on(today, 'analyze'))
+    except Exception as e:                                   # pragma: no cover - defensive
+        logger.debug(f"demo counter: audit log not readable ({type(e).__name__})")
+        return 0
+
+
 def _enforce_license_or_demo_limit():
     """Block /analyze calls when:
        - the license is invalid AND
@@ -1581,7 +1591,9 @@ def _enforce_license_or_demo_limit():
     today = datetime.now().date().isoformat()
     if state.demo_calls_date != today:
         state.demo_calls_date = today
-        state.demo_calls_today = 0
+        # Start from what the audit log already holds for today, so that closing and opening
+        # the application does not hand out another ten analyses.
+        state.demo_calls_today = _analyses_logged_today(today)
     if state.demo_calls_today >= 10:
         raise HTTPException(
             status_code=402,

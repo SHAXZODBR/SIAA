@@ -41,7 +41,7 @@ fingerprint (64 hex)  ──────────►  packaging/provision_cli
 2. The clinic sends that string and the clinic's legal name. A photo of the screen is not enough — ask for the text (a single wrong character produces a licence for a different machine).
 3. Check it: exactly 64 characters `0-9a-f`. Its first 8 characters (`fp8`) name every file of this delivery.
 
-The fingerprint is computed from host name, OS, CPU model, primary MAC address and OS machine ID. Ask the clinic to finish renaming the PC, joining the domain and fitting network cards **before** sending it.
+The fingerprint is computed from host name, OS, CPU model and the machine's own identifier (Windows: the MachineGuid of the installation; a network adapter is not part of it on Windows). Ask the clinic to finish renaming the PC and joining the domain **before** sending it.
 
 ---
 
@@ -134,7 +134,7 @@ The ledger never contains the `model_key_secret`, the key or the full licence. I
 
 ## 10. When the PC's hardware changes
 
-A new network card or motherboard, a renamed host, a reinstalled OS or a cloned VM changes the fingerprint. Then:
+A renamed host, a reinstalled Windows or another processor changes the fingerprint; a new network card, Wi-Fi switched off or an unplugged cable does not. (A full disk clone onto an identical PC with the same name keeps the fingerprint: that case is covered by the licence agreement, not by the software.) When the fingerprint has changed:
 
 1. The licence becomes invalid (demo mode) and the model cannot be decrypted (`/health` → `degraded`). The clinic's signed reports and audit log are unaffected.
 2. The clinic sends the **new** fingerprint (§3).

@@ -183,12 +183,14 @@ def test_wrong_key_cannot_load_encrypted_model(enc_dir, monkeypatch):
     monkeypatch.setenv("SENTINEL_MODEL_KEY_HEX", KEY_B.hex())
     mc.get_model_key(refresh=True)
     try:
-        with pytest.raises(InvalidTag):
+        with pytest.raises(RuntimeError) as locked:
             mr.build_predictor_from_dir(enc_dir, "cpu")
+        assert isinstance(locked.value.__cause__, InvalidTag)
+        assert "no valid licence is active" in str(locked.value)       # a reason IT can act on
         card = mr.REGISTRY["brain_triage"]
         monkeypatch.setenv("SENTINEL_MODEL_DIR_OVERRIDE_BRAIN_TRIAGE", str(enc_dir))
         _, available, reason = mr._build_hf_predictor(card, "cpu")   # degrades, never raises
-        assert available is False and reason
+        assert available is False and "no valid licence is active" in reason
     finally:
         mc._key_cache = None
 
@@ -518,3 +520,58 @@ def test_encrypt_dir_at_rest_single_dir(tmp_path, monkeypatch):
     assert mc.decrypt_file_to_bytes(enc, KEY_A) == w
     with pytest.raises(ValueError, match="^not_plaintext"):
         mc.encrypt_dir_at_rest(d, KEY_A)
+
+
+# ---------------------------------------------------------------- a model never outlives its licence
+
+def test_weights_delivered_under_a_licence_stay_locked_without_a_valid_licence(key_env, tmp_path):
+    """Expiry, a removed licence or a data folder copied to another PC must stop the model.
+    The key of the earlier licence is remembered for renewals, but with no valid licence the
+    application must not use it: until 2026-11-30 it re-keyed the model to the install secret
+    and went on working."""
+    root = tmp_path / "m"
+    w = os.urandom(20_000)
+    d = _hf_dir(root, "brain_triage_finetuned", w)
+    key_env["secret"] = LICENSE_SECRET
+    first = mc.get_model_key(refresh=True)
+    assert mc.key_source() == "license"
+    assert mc.encrypt_proprietary_models_at_rest(root)["encrypted"] == ["brain_triage_finetuned"]
+    before = _snapshot(d)
+
+    key_env["secret"] = None                                   # the licence is no longer valid here
+    install = mc.get_model_key(refresh=True)
+    assert mc.key_source() == "install_secret" and install != first
+    assert first in mc.key_history()                           # remembered ...
+    rep = mc.encrypt_proprietary_models_at_rest(root)
+    assert rep["rekeyed"] == []                                # ... and not used
+    assert rep["failed"]["brain_triage_finetuned"].startswith("licence_required")
+    assert _snapshot(d) == before                              # ciphertext untouched
+    with pytest.raises(InvalidTag):
+        mc.decrypt_file_to_bytes(d / "model.safetensors.enc")  # the key this PC resolves cannot open it
+
+    key_env["secret"] = bytes(range(50, 82))                   # a renewal: a new valid licence
+    second = mc.get_model_key(refresh=True)
+    assert mc.key_source() == "license" and second not in (first, install)
+    rep = mc.encrypt_proprietary_models_at_rest(root)
+    assert rep["rekeyed"] == ["brain_triage_finetuned"] and rep["failed"] == {}
+    assert mc.decrypt_file_to_bytes(d / "model.safetensors.enc", second) == w
+
+
+def test_a_data_folder_copied_to_another_pc_does_not_unlock_the_model(key_env, tmp_path, monkeypatch):
+    """Models, install secret and key history copied together to a PC with another fingerprint:
+    the licence does not verify there, and the remembered key must stay unused."""
+    import src.utils.license as lic
+    root = tmp_path / "m"
+    d = _hf_dir(root, "brain_triage_finetuned", os.urandom(20_000))
+    key_env["secret"] = LICENSE_SECRET
+    mc.get_model_key(refresh=True)
+    mc.encrypt_proprietary_models_at_rest(root)
+    before = _snapshot(d)
+
+    monkeypatch.setattr(lic, "get_machine_id", lambda: "e" * 64)   # the other PC
+    key_env["secret"] = None                                       # licence is bound to the first PC
+    mc.get_model_key(refresh=True)
+    assert mc.key_source() == "install_secret"
+    rep = mc.encrypt_proprietary_models_at_rest(root)
+    assert rep["rekeyed"] == [] and rep["failed"]["brain_triage_finetuned"].startswith("licence_required")
+    assert _snapshot(d) == before

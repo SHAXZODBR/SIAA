@@ -238,6 +238,10 @@ def _install_secret_key_if_present() -> Optional[bytes]:
 # model_key.bin, which holds equally sensitive material) so the at-rest pass can
 # re-key such dirs to the current key. The file holds derived keys only (never
 # a licence secret), at most _KEY_HISTORY_MAX of them, newest last.
+#
+# The history serves a RENEWAL only: it is consulted while a valid licence is
+# the key in use. With no valid licence the weights delivered under a licence
+# stay locked (reason licence_required) - see encrypt_proprietary_models_at_rest.
 # ---------------------------------------------------------------------------
 
 _KEY_HISTORY_MAX = 8
@@ -659,6 +663,11 @@ def _rekey_dir_if_needed(d: Path, key: bytes,
         candidates = [bytes(k) for k in old_keys if k]
     old_key = next((k for k in candidates if k != key and key_fingerprint(k) == fp_on_disk), None)
     if old_key is None:
+        if _key_source_cache == KEY_SOURCE_INSTALL and any(
+                e.get("fingerprint") == fp_on_disk for e in _read_key_history_entries()):
+            raise ValueError(f"licence_required: {enc.name} was delivered under a licence that is not valid "
+                             f"on this PC now (expired, removed, or issued for another PC) - it stays locked "
+                             f"until a valid licence is active")
         raise ValueError(f"key_mismatch: {enc.name} was encrypted with key {fp_on_disk}, "
                          f"this install resolves key {key_fingerprint(key)} ({_key_source_cache or '?'}) "
                          f"and no earlier key of this install matches")
@@ -734,7 +743,14 @@ def encrypt_proprietary_models_at_rest(models_dir: Path, key: Optional[bytes] = 
             install_key = _install_secret_key_if_present()
             if install_key is not None and install_key != key:
                 old_keys.append(install_key)
-            old_keys.extend(k for k in key_history() if k != key and k not in old_keys)
+            # Keys of earlier licences are offered ONLY while a licence is the key in use, i.e. for
+            # a renewal. Without a valid licence (expired, removed, issued for another PC) weights
+            # delivered under a licence stay locked: the application must never carry a clinic's
+            # model past its licence, or onto a PC the data folder was copied to. (Until
+            # 2026-11-30 the history was offered in that case too and the model was silently
+            # re-keyed to the install secret.)
+            if _key_source_cache == KEY_SOURCE_LICENSE:
+                old_keys.extend(k for k in key_history() if k != key and k not in old_keys)
     except Exception:
         old_keys = []
     for d in entries:

@@ -1035,7 +1035,14 @@ def load_hf_classifier_dir(model_dir, device: str = 'cpu'):
         from safetensors.torch import load as _st_load
         config = AutoConfig.from_pretrained(str(model_dir), local_files_only=True)
         model = AutoModelForImageClassification.from_config(config)
-        raw = decrypt_file_to_bytes(enc)          # InvalidTag on wrong key / tampering
+        try:
+            raw = decrypt_file_to_bytes(enc)      # InvalidTag on wrong key / tampering
+        except Exception as e:
+            # InvalidTag carries no text; say what an administrator can act on
+            raise RuntimeError(
+                'the encrypted weights cannot be opened with the key of this PC: no valid licence is active '
+                'here (expired, removed or issued for another PC), or it is not the licence this model was '
+                f'delivered with [{type(e).__name__}]') from e
         state = _st_load(raw)
         del raw
         model.load_state_dict(state, strict=True)

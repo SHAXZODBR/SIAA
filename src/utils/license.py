@@ -22,9 +22,11 @@
          - expiry has passed
          - the PC date is earlier than the licence issue date (clock set back)
          - customer name was tampered with
-    4. The fingerprint mixes MAC addresses, CPU model, hostname, and
-       (on Linux/Mac) /etc/machine-id, so moving the install to another
-       PC invalidates the license.
+    4. The fingerprint mixes hostname, OS, CPU model and the machine's own
+       identifier (Windows: MachineGuid of the installation; macOS:
+       IOPlatformUUID; Linux: /etc/machine-id; plus the hardware MAC address
+       on macOS/Linux), so moving the install to another PC invalidates the
+       license.
 
   HOW TO GENERATE THE VENDOR KEYPAIR (once):
     python -m src.utils.license gen-keys [--out-dir <dir>]
@@ -119,47 +121,86 @@ QwIDAQAB
 # MACHINE FINGERPRINT
 # ============================================================================
 
-def get_mac_addresses() -> list[str]:
-    """Return the primary MAC address on this host.
+def is_hardware_node(node: int) -> bool:
+    """True when a 48-bit node from uuid.getnode() is a real, burned-in network address.
 
-    We deliberately use ONLY uuid.getnode() (the primary hardware MAC) and
-    skip transient virtual interfaces. This keeps the fingerprint stable
-    across reboots — VPN interfaces, Docker bridges, USB-C dongles all flap
-    in/out and would invalidate licenses unfairly.
-    """
-    macs = []
+    Two kinds of value are NOT hardware and must never enter the fingerprint:
+      * a node Python invented because it found no network card. RFC 4122 marks it with the
+        MULTICAST bit (lowest bit of the first octet), and Python draws a new one in every
+        process: a fingerprint built from it changes from one start to the next. (Until
+        2026-11-30 this code tested the other bit, so half of those random values got in: the
+        macOS installer built with Python 3.11 printed eight different fingerprints in eight
+        starts.)
+      * a randomised "private" Wi-Fi address, which carries the LOCALLY ADMINISTERED bit
+        (second lowest bit of the first octet) and changes per network."""
+    if not isinstance(node, int) or node <= 0 or node >= (1 << 48):
+        return False
+    first_octet = (node >> 40) & 0xff
+    return not (first_octet & 0x03)
+
+
+def get_mac_addresses() -> list[str]:
+    """The primary hardware MAC address of this host, or [] when there is none we can trust.
+
+    Only uuid.getnode() is used (no virtual interfaces: VPN adapters, Docker bridges and USB
+    dongles come and go and would invalidate licences unfairly), and only when it is a real
+    hardware address (is_hardware_node)."""
     try:
         primary = uuid.getnode()
-        # The locally-administered bit is bit 1 of the FIRST octet (the high
-        # octet here = bits 40-47). uuid.getnode() sets it when it had to invent
-        # a random MAC (no real NIC). Reject those so the fingerprint is a real,
-        # stable hardware address.
-        first_octet = (primary >> 40) & 0xff
-        locally_administered = bool(first_octet & 0x02)
-        if primary != 0 and not locally_administered:
-            macs.append(':'.join(f'{(primary >> i) & 0xff:02x}' for i in (40, 32, 24, 16, 8, 0)))
     except Exception:
-        pass
-    return macs
+        return []
+    if not is_hardware_node(primary):
+        return []
+    return [':'.join(f'{(primary >> i) & 0xff:02x}' for i in (40, 32, 24, 16, 8, 0))]
+
+
+def windows_machine_guid() -> Optional[str]:
+    """MachineGuid of this Windows installation (HKLM\\SOFTWARE\\Microsoft\\Cryptography), or None.
+
+    Windows writes it once when it is installed; it does not change when a network adapter is
+    switched off, added or replaced, which is what a clinic PC lives through. Readable without
+    administrator rights."""
+    if platform.system() != 'Windows':
+        return None
+    try:
+        import winreg
+        access = winreg.KEY_READ | getattr(winreg, 'KEY_WOW64_64KEY', 0)
+        with winreg.OpenKey(winreg.HKEY_LOCAL_MACHINE, r'SOFTWARE\Microsoft\Cryptography', 0, access) as key:
+            value, _ = winreg.QueryValueEx(key, 'MachineGuid')
+        value = str(value).strip().lower()
+        return value or None
+    except Exception:
+        return None
 
 
 def get_machine_id() -> str:
-    """Compute a stable machine fingerprint.
+    """Compute a stable machine fingerprint (64 hex characters).
 
     Mixes:
       - hostname
       - OS/platform/arch
       - CPU model
-      - All MAC addresses
-      - /etc/machine-id (Linux) or IOPlatformUUID (macOS)
-    """
+      - Windows: the MachineGuid of the Windows installation
+      - macOS: IOPlatformUUID;  Linux: /etc/machine-id
+      - the primary hardware MAC address, on macOS and Linux, and on Windows only when the
+        MachineGuid cannot be read
+
+    On Windows the network address is deliberately left out when the MachineGuid is known:
+    Windows can report a different "first" adapter after Wi-Fi is switched off or a dongle is
+    plugged in, and a licence that dies for that reason stops a clinic. The price: a full disk
+    clone onto an identical PC with the same name keeps the fingerprint; that is a matter for
+    the licence agreement."""
+    system = platform.system()
+    guid = windows_machine_guid() if system == 'Windows' else None
     parts = [
         socket.gethostname(),
-        platform.system(),
+        system,
         platform.machine(),
         platform.processor() or 'cpu-unknown',
-        ','.join(get_mac_addresses()),
+        '' if guid else ','.join(get_mac_addresses()),
     ]
+    if guid:
+        parts.append(guid)
 
     # Linux machine-id
     for path in ('/etc/machine-id', '/var/lib/dbus/machine-id'):
@@ -172,7 +213,7 @@ def get_machine_id() -> str:
                 pass
 
     # macOS IOPlatformUUID
-    if platform.system() == 'Darwin':
+    if system == 'Darwin':
         try:
             import subprocess
             r = subprocess.run(

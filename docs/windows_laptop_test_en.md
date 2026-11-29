@@ -54,6 +54,7 @@ If step 6 answers *This bundle does not match this computer’s licence key*, ei
 ## 3. Go offline
 
 8. ☐ **Turn Wi-Fi OFF** (and unplug Ethernet). Confirm the network icon shows no connection. Everything below must work in this state.
+   If you came by §0a: close the application, start it again and open *Preferences → License*. It must still say *Licensed*, with the same fingerprint as before. If it does not, stop and send the developer both fingerprints: the licence must not depend on the network.
 
 ## 4. First start, login, password change
 

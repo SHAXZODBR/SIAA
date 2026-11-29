@@ -368,3 +368,99 @@ def test_server_reports_a_clock_behind_the_last_activity_without_locking(client,
         assert srv.state.license_info["clock_behind_last_activity"] is False
     finally:
         srv.state.license_info = before_info
+
+
+# ─── the fingerprint must be the same at every start ────────────────────────
+
+@pytest.mark.parametrize("node,hardware", [
+    (0x001122334455, True),            # a burned-in address
+    (0x011122334455, False),           # multicast bit: the node Python invents when it finds no card
+    (0x021122334455, False),           # locally administered: a randomised "private" Wi-Fi address
+    (0x031122334455, False),
+    (0, False), (1 << 48, False), (-5, False),
+])
+def test_only_a_real_hardware_address_counts(node, hardware):
+    assert lic.is_hardware_node(node) is hardware
+
+
+def test_a_random_node_never_changes_the_fingerprint(monkeypatch):
+    """uuid.getnode() invents a new random node in every process when it finds no network card.
+    Half of those values used to slip into the fingerprint: the macOS installer built with
+    Python 3.11 printed eight different fingerprints in eight starts, so a licence verified at
+    one start and was 'bound to a different machine' at the next."""
+    import os as _os
+    monkeypatch.setattr(lic.uuid, "getnode", lambda: int.from_bytes(_os.urandom(6), "big") | (1 << 40))
+    assert lic.get_mac_addresses() == []
+    assert len({lic.get_machine_id() for _ in range(25)}) == 1
+
+
+def test_a_real_address_is_part_of_the_fingerprint_on_macos_and_linux(monkeypatch):
+    monkeypatch.setattr(lic.platform, "system", lambda: "Linux")
+    monkeypatch.setattr(lic.uuid, "getnode", lambda: 0x001122334455)
+    assert lic.get_mac_addresses() == ["00:11:22:33:44:55"]
+    first = lic.get_machine_id()
+    monkeypatch.setattr(lic.uuid, "getnode", lambda: 0x001122334466)
+    assert lic.get_machine_id() != first
+
+
+def test_windows_fingerprint_follows_the_installation_not_the_network_adapter(monkeypatch):
+    """On Windows the 'first' adapter can change when Wi-Fi is switched off or a dongle is
+    plugged in. With the MachineGuid known the network address is left out."""
+    monkeypatch.setattr(lic.platform, "system", lambda: "Windows")
+    monkeypatch.setattr(lic, "windows_machine_guid", lambda: "0f8fad5b-d9cb-469f-a165-70867728950e")
+    monkeypatch.setattr(lic.uuid, "getnode", lambda: 0x001122334455)
+    first = lic.get_machine_id()
+    monkeypatch.setattr(lic.uuid, "getnode", lambda: 0x00AABBCCDDEE)          # another adapter answers
+    assert lic.get_machine_id() == first
+    monkeypatch.setattr(lic, "windows_machine_guid", lambda: "7c9e6679-7425-40de-944b-e07fc1f90ae7")
+    assert lic.get_machine_id() != first                                       # another Windows installation
+    monkeypatch.setattr(lic, "windows_machine_guid", lambda: None)             # registry not readable
+    with_mac = lic.get_machine_id()
+    monkeypatch.setattr(lic.uuid, "getnode", lambda: 0x001122334455)
+    assert lic.get_machine_id() != with_mac                                    # falls back to the address
+
+
+def test_machine_guid_is_none_away_from_windows(monkeypatch):
+    monkeypatch.setattr(lic.platform, "system", lambda: "Darwin")
+    assert lic.windows_machine_guid() is None
+
+
+# ─── the demo limit must survive a restart ──────────────────────────────────
+
+def test_audit_log_counts_the_analyses_of_one_day(tmp_path):
+    from src.utils.database import SentinelDB
+    db = SentinelDB(str(tmp_path / "count.db"))
+    today = datetime.date.today().isoformat()
+    for action in ("analyze_study", "analyze", "analyze_brain", "login", "view_study", "pilot_check"):
+        db.log_action("u1", action)
+    assert db.count_audit_actions_on(today, "analyze") == 3
+    assert db.count_audit_actions_on("2031-01-05", "analyze") == 0
+    assert db.count_audit_actions_on(today, "analyze_study") == 1
+
+
+def test_demo_limit_counts_what_was_done_before_a_restart(client, monkeypatch):
+    """Unlicensed: ten analyses a day, and closing the application must not hand out ten more."""
+    from fastapi import HTTPException
+    from src.inference import server as srv
+    from src.inference.auth_routes import db
+
+    saved = (srv.state.license_valid, srv.state.demo_calls_date, srv.state.demo_calls_today)
+    try:
+        srv.state.license_valid = False
+        srv.state.demo_calls_date, srv.state.demo_calls_today = "", 0          # as after a fresh start
+        monkeypatch.setattr(db, "count_audit_actions_on", lambda day, prefix: 10)
+        with pytest.raises(HTTPException) as refused:
+            srv._enforce_license_or_demo_limit()
+        assert refused.value.status_code == 402
+
+        srv.state.demo_calls_date, srv.state.demo_calls_today = "", 0
+        monkeypatch.setattr(db, "count_audit_actions_on", lambda day, prefix: 7)
+        for _ in range(3):
+            srv._enforce_license_or_demo_limit()                               # 8th, 9th, 10th
+        with pytest.raises(HTTPException):
+            srv._enforce_license_or_demo_limit()
+
+        srv.state.license_valid = True                                         # a licence lifts the limit
+        srv._enforce_license_or_demo_limit()
+    finally:
+        srv.state.license_valid, srv.state.demo_calls_date, srv.state.demo_calls_today = saved

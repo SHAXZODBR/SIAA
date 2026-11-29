@@ -300,7 +300,12 @@ def _model_dir(root: Path, name: str, weights: bytes) -> Path:
     return d
 
 
-def test_renewal_and_expiry_rekey_from_the_previous_licence_key(key_world):
+def test_renewal_rekeys_from_the_previous_licence_key_and_expiry_locks(key_world):
+    """A renewal must not lose weights encrypted under the previous licence: its key is
+    remembered and used while a valid licence is active. Without a valid licence the weights
+    stay locked, as the admin guide promises ("the model depends on the licence"), and open
+    again with the next valid one. Until 2026-11-30 step 4 re-keyed them to the install secret,
+    so a model went on working after its licence had expired."""
     mc, state, tmp = key_world
     root = tmp / "models"
     weights = os.urandom(30_000)
@@ -328,9 +333,18 @@ def test_renewal_and_expiry_rekey_from_the_previous_licence_key(key_world):
 
     state["secret"] = None                                               # 4. licence expired
     assert mc.get_model_key(refresh=True) == install_key
+    locked = enc.read_bytes()
+    rep = mc.encrypt_proprietary_models_at_rest(root)
+    assert rep["rekeyed"] == [] and rep["failed"]["brain_finetuned"].startswith("licence_required"), rep
+    assert enc.read_bytes() == locked                                    # untouched, not lost
+    with pytest.raises(InvalidTag):
+        mc.decrypt_file_to_bytes(enc, install_key)
+
+    state["secret"] = bytes(range(200, 232))                             # 5. a new valid licence C
+    key_c = mc.get_model_key(refresh=True)
     rep = mc.encrypt_proprietary_models_at_rest(root)
     assert rep["rekeyed"] == ["brain_finetuned"] and rep["failed"] == {}, rep
-    assert mc.decrypt_file_to_bytes(enc, install_key) == weights
+    assert mc.decrypt_file_to_bytes(enc, key_c) == weights
 
 
 def test_unknown_key_is_still_reported_and_untouched(key_world):

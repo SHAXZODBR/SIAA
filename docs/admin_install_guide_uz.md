@@ -102,7 +102,7 @@ Birinchi ishga tushirishda ish stoli ilovasi **Dastlabki sozlash** ustasini ocha
 
 Birinchi ishga tushirishda server hech narsani rad etmaydi: **amaldagi litsenziyasiz u demo rejimida ishlaydi — kuniga 10 ta tahlil**, undan keyin tahlil so‘rovlari keyingi kungacha rad etiladi (HTTP 402). Imzolash va ko‘rish ishlashda davom etadi.
 
-Litsenziya — yetkazib beruvchi tomonidan RSA bilan imzolangan va **ushbu kompyuterning barmoq iziga bog‘langan** **`license.dat`** fayli (xost nomi, OT, protsessor modeli, asosiy MAC manzil, OT machine ID).
+Litsenziya — yetkazib beruvchi tomonidan RSA bilan imzolangan va **ushbu kompyuterning barmoq iziga bog‘langan** **`license.dat`** fayli (xost nomi, OT, protsessor modeli va mashinaning o‘z identifikatori: Windows da bu o‘rnatilgan Windows ning MachineGuid qiymati, tarmoq adapteri emas).
 
 1. Barmoq izini oling. Yoki *Sozlamalar → Litsenziya* da o‘qing (ilova AI serveridan so‘raydi), yoki kompyuterda `<o‘rnatish>\resources\backend\sentinel-backend\sentinel-backend.exe --print-fingerprint` ni (o‘rnatuvchidan yig‘ilma) yoki manba koddan o‘rnatishda quyidagini bajaring:
    ```
@@ -114,7 +114,7 @@ Litsenziya — yetkazib beruvchi tomonidan RSA bilan imzolangan va **ushbu kompy
 4. Ilovani qayta ishga tushiring (bu serverni ham qayta ishga tushiradi). `/health` → `license.mode` qiymati `licensed` ekanini yoki *Sozlamalar → Litsenziya* da *Litsenziyalangan*, mijoz nomi va amal qilish muddati ko‘rsatilganini tekshiring.
 5. Faylni qo‘lda tekshirish: `venv\Scripts\python.exe -m src.utils.license verify --license-file <yo‘l>`.
 
-Kompyuter barmoq izi o‘zgarsa (yangi tarmoq kartasi, xost nomi o‘zgartirilgan, klonlangan VM) yoki amal qilish muddati tugasa litsenziya kuchini yo‘qotadi — sababi *Sozlamalar → Litsenziya* da va jurnalda ko‘rsatiladi. Qayta berish uchun yetkazib beruvchiga murojaat qiling; bu orada dasturiy ta’minot demo rejimiga o‘tadi, to‘xtab qolmaydi.
+Kompyuter barmoq izi o‘zgarsa (xost nomi o‘zgartirilgan, Windows qayta o‘rnatilgan, boshqa kompyuter) yoki amal qilish muddati tugasa litsenziya kuchini yo‘qotadi. Wi-Fi ni o‘chirish, tarmoqni uzish yoki tarmoq kartasini almashtirish barmoq izini o‘zgartirmaydi — sababi *Sozlamalar → Litsenziya* da va jurnalda ko‘rsatiladi. Qayta berish uchun yetkazib beruvchiga murojaat qiling; bu orada dasturiy ta’minot demo rejimiga o‘tadi, to‘xtab qolmaydi.
 
 **Klinika varianti: litsenziya modelni ham ochadi.** Klinika varianti uchun yetkazib beruvchi litsenziyani `python -m src.utils.license issue … --with-model-key` buyrug‘i bilan chiqaradi (buni uning `packaging/provision_clinic.py` vositasi bajaradi). Shunda imzolangan litsenziya ushbu kompyuterning model kaliti hosil qilinadigan sirni o‘z ichiga oladi, 5.4-banddagi model paketi esa aynan shu kalit bilan shifrlangan — litsenziya va paket bitta yetkazib berishdagi **juftlik**dir. Oqibatlari:
 

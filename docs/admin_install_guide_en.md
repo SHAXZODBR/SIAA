@@ -100,7 +100,7 @@ On first launch the desktop app opens the **First-run setup** wizard (re-openabl
 
 The server refuses nothing at first start: **without a valid licence it runs in demo mode — 10 analyses per day**, after which analysis requests are rejected (HTTP 402) until the next day. Signing and viewing keep working.
 
-The licence is a file **`license.dat`**, RSA-signed by the vendor and **bound to this machine's fingerprint** (host name, OS, CPU model, primary MAC address, OS machine ID).
+The licence is a file **`license.dat`**, RSA-signed by the vendor and **bound to this machine's fingerprint** (host name, OS, CPU model and the machine's own identifier: on Windows the MachineGuid of the Windows installation, not a network adapter).
 
 1. Get the fingerprint. Either read it in *Preferences → License* (the app asks the AI server), or on the PC run `<install>\resources\backend\sentinel-backend\sentinel-backend.exe --print-fingerprint` (installer build) or, in a source install:
    ```
@@ -112,7 +112,7 @@ The licence is a file **`license.dat`**, RSA-signed by the vendor and **bound to
 4. Restart the application (which restarts the server). Check `/health` → `license.mode` is `licensed`, or *Preferences → License* shows *Licensed*, customer name and expiry.
 5. To verify a file by hand: `venv\Scripts\python.exe -m src.utils.license verify --license-file <path>`.
 
-The licence becomes invalid if the machine fingerprint changes (new network card, renamed host, cloned VM) or after the expiry date — the reason is shown in *Preferences → License* and in the log. Contact the vendor for a re-issue; the software drops to demo mode meanwhile, it does not stop.
+The licence becomes invalid if the machine fingerprint changes (renamed host, reinstalled Windows, another PC) or after the expiry date. Switching Wi-Fi off, unplugging the network or replacing a network card does not change it — the reason is shown in *Preferences → License* and in the log. Contact the vendor for a re-issue; the software drops to demo mode meanwhile, it does not stop.
 
 **Clinic flavour: the licence also unlocks the model.** For a clinic-flavour install the vendor issues the licence with `python -m src.utils.license issue … --with-model-key` (the vendor's `packaging/provision_clinic.py` does this). The signed licence then carries the secret from which this PC's model key is derived, and the model bundle of §5.4 is encrypted with exactly that key — the licence and the bundle are a **matched pair** from one delivery. Consequences:
 

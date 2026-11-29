@@ -825,6 +825,16 @@ class SentinelDB:
             "first_broken": first_broken,
         }
 
+    def count_audit_actions_on(self, day: str, action_prefix: str) -> int:
+        """Number of audit rows of one day (ISO date 'YYYY-MM-DD') whose action starts with
+        `action_prefix`. Used for the unlicensed demo limit, which must survive a restart."""
+        with self._connect() as conn:
+            row = conn.execute(
+                "SELECT COUNT(*) FROM audit_log WHERE substr(action, 1, ?) = ? AND substr(timestamp, 1, 10) = ?",
+                (len(action_prefix), action_prefix, day),
+            ).fetchone()
+        return int(row[0]) if row else 0
+
     def latest_audit_timestamp(self) -> Optional[str]:
         """ISO timestamp of the newest audit row (None for an empty log): the latest moment this
         install is known to have been in use. Read by the licence clock check."""
