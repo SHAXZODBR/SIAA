@@ -3,29 +3,77 @@
 Usage:
     python run_server.py
     python run_server.py --port 8000 --host 127.0.0.1
+
+This file is also the entry point of the packaged backend (packaging/sentinel_backend.spec).
+A packaged program is its own Python interpreter, so Python's multiprocessing re-executes it
+whenever a library needs a helper process. Nothing heavy may therefore happen at import time
+here: see _serve_multiprocessing_helper().
 """
 
-import argparse
+import re
 import sys
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).parent))
 
-if '--print-fingerprint' in sys.argv:
-    # Used by the desktop app's setup wizard / license activation (works in the
-    # PyInstaller bundle too, where there is no `python -m src.utils.license`).
-    from src.utils.license import get_machine_id
-    print(get_machine_id())
-    sys.exit(0)
+_TRACKER = re.compile(r'from multiprocessing\.resource_tracker import main;\s*main\((\d+)\)')
 
-from src.inference.server import start_server
+
+def _serve_multiprocessing_helper(argv=None, frozen=None) -> None:
+    """In the packaged program, run a multiprocessing helper when that is what was asked for,
+    then exit. A no-op for a normal start and for a run from source.
+
+    Python starts its helpers by running `sys.executable` again:
+        <exe> -B -S -I -c "from multiprocessing.resource_tracker import main;main(9)"   (macOS, Linux)
+        <exe> --multiprocessing-fork ...                                              (a spawned worker)
+    In a packaged build `sys.executable` is this program. Without this function such a call fell
+    through to the server start-up: it opened the clinic database, set up logging (which asks for
+    a resource tracker of its own) and died on the unknown arguments, so every helper started the
+    next one, for ever, also after the application had been closed. Found on 2026-11-30 in the
+    macOS installer built with Python 3.11.
+
+    Whatever the request, a helper call never reaches the server code: an unknown one exits with
+    status 2."""
+    argv = sys.argv if argv is None else argv
+    frozen = getattr(sys, 'frozen', False) if frozen is None else frozen
+    if not frozen:
+        return
+    import multiprocessing
+    multiprocessing.freeze_support()                 # spawned workers; PyInstaller's hook may also take the trackers
+    args = argv[1:]
+    if '-c' in args:
+        i = args.index('-c')
+        code = args[i + 1] if i + 1 < len(args) else ''
+        m = _TRACKER.fullmatch(code.strip())
+        if m:
+            from multiprocessing.resource_tracker import main as tracker_main
+            tracker_main(int(m.group(1)))
+            sys.exit(0)
+        sys.exit(2)                                   # not a general-purpose interpreter
+    if any(a.startswith('--multiprocessing-fork') for a in args):
+        sys.exit(2)                                   # freeze_support() above did not take it: never start a server
 
 
 def main():
+    _serve_multiprocessing_helper()
+
+    if '--print-fingerprint' in sys.argv:
+        # Used by the desktop app's setup wizard / license activation (works in the
+        # PyInstaller bundle too, where there is no `python -m src.utils.license`).
+        from src.utils.license import get_machine_id
+        print(get_machine_id())
+        sys.exit(0)
+
+    import argparse
     parser = argparse.ArgumentParser(description="Sentinel — Inference Server")
     parser.add_argument("--port", "-p", type=int, default=8000, help="Server port")
     parser.add_argument("--host", default="127.0.0.1", help="Server host")
     args = parser.parse_args()
+
+    # Imported here, after the arguments are known to be a server start: the import itself opens
+    # the database and creates the first administrator. (The packaging tool also follows this
+    # import to bundle the server.)
+    import src.inference.server  # noqa: F401
 
     print("=" * 60)
     print("  Sentinel Medical AI — Inference Server")

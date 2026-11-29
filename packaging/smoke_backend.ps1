@@ -71,7 +71,23 @@ try {
     if ($env:REQUIRE_VALIDATED -eq '1' -and $Health.status -ne 'ok') {
         throw "validated triage model was restored but /health is not 'ok' (brain_triage did not load)"
     }
+    # One process imported the server, and nothing is left behind. A packaged program is its own
+    # Python interpreter: a multiprocessing helper is started by running the program again. If such
+    # a call reaches the server start-up it opens the database a second time
+    # (run_server.py: _serve_multiprocessing_helper).
+    Start-Sleep -Seconds 3
+    $Inits = @(Get-Content -Path $Log, $ErrLog -ErrorAction SilentlyContinue | Select-String -SimpleMatch 'Database initialized').Count
+    if ($Inits -ne 1) { throw "the server start-up ran $Inits times (expected 1): a helper process re-ran the server" }
+    if (-not $Proc.HasExited) { Stop-Process -Id $Proc.Id -Force -ErrorAction SilentlyContinue }
+    Start-Sleep -Seconds 6
+    $Left = @(Get-Process -Name 'sentinel-backend' -ErrorAction SilentlyContinue | Where-Object { $_.Path -eq $Exe }).Count
+    if ($Left -ne 0) { throw "$Left process(es) of the backend are still running after it was stopped" }
+    $Bad = @(Get-Content -Path $Log, $ErrLog -ErrorAction SilentlyContinue | Select-String -SimpleMatch 'unrecognized arguments').Count
+    if ($Bad -ne 0) { throw "a helper call reached the server's argument parser" }
+    Write-Host '  one start-up, no process left behind'
     Write-Host 'SMOKE OK'
 } finally {
     if (-not $Proc.HasExited) { Stop-Process -Id $Proc.Id -Force -ErrorAction SilentlyContinue }
+    Get-Process -Name 'sentinel-backend' -ErrorAction SilentlyContinue | Where-Object { $_.Path -eq $Exe } |
+        Stop-Process -Force -ErrorAction SilentlyContinue
 }

@@ -12,7 +12,7 @@
 # ships silently. Nothing is written outside a throw-away SENTINEL_DATA_DIR.
 set -euo pipefail
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
-EXE="$ROOT/packaging/dist/sentinel-backend/sentinel-backend"
+EXE="${SMOKE_EXE:-$ROOT/packaging/dist/sentinel-backend/sentinel-backend}"   # SMOKE_EXE: test a backend taken from an installer
 PORT="${SMOKE_PORT:-8765}"
 TIMEOUT_S="${SMOKE_TIMEOUT:-300}"   # first launch of a FRESH bundle can exceed 120 s (macOS verifies every dylib once; a warm launch answers in ~20 s)
 PY="${PYTHON:-python3}"
@@ -30,7 +30,13 @@ echo "smoke: $EXE --host 127.0.0.1 --port $PORT  (models: $SENTINEL_MODELS_DIR, 
 
 "$EXE" --host 127.0.0.1 --port "$PORT" >"$LOG" 2>&1 &
 PID=$!
-cleanup() { kill "$PID" 2>/dev/null || true; wait "$PID" 2>/dev/null || true; }
+# every process started from this executable: the server and, on macOS/Linux, the helper
+# processes Python's multiprocessing starts by running the same program again
+backend_pids() { pgrep -f "$EXE" 2>/dev/null || true; }
+cleanup() {
+  kill "$PID" 2>/dev/null || true; wait "$PID" 2>/dev/null || true
+  for p in $(backend_pids); do kill -9 "$p" 2>/dev/null || true; done
+}
 trap cleanup EXIT
 
 deadline=$(( $(date +%s) + TIMEOUT_S ))
@@ -61,5 +67,28 @@ for name, result in (dec.get('syntaxes') or {}).items():
 assert dec.get('ok') is True, f"the frozen backend cannot decode compressed DICOM pixel data: {dec}"
 if sys.argv[2] == '1':
     assert h.get('status') == 'ok', "validated triage model was restored but /health is not 'ok' (brain_triage did not load)"
-print("SMOKE OK")
 EOF
+
+# One process imported the server, and nothing is left behind. A packaged program is its own
+# Python interpreter: a multiprocessing helper (the resource tracker that logging asks for) is
+# started by running the program again. If that call reaches the server start-up it opens the
+# database a second time and asks for a helper of its own, for ever, also after the server has
+# stopped (run_server.py: _serve_multiprocessing_helper).
+sleep 3
+inits="$(grep -c 'Database initialized' "$LOG" || true)"
+if [ "$inits" != "1" ]; then
+  echo "ERROR: the server start-up ran $inits times (expected 1): a helper process re-ran the server" >&2
+  tail -n 40 "$LOG" >&2; exit 1
+fi
+kill "$PID" 2>/dev/null || true; wait "$PID" 2>/dev/null || true
+sleep 6
+left="$(backend_pids | wc -l | tr -d ' ')"
+if [ "$left" != "0" ]; then
+  echo "ERROR: $left process(es) of the backend are still running after it was stopped" >&2
+  tail -n 40 "$LOG" >&2; exit 1
+fi
+if grep -q 'unrecognized arguments' "$LOG"; then
+  echo "ERROR: a helper call reached the server's argument parser" >&2; tail -n 40 "$LOG" >&2; exit 1
+fi
+echo "  one start-up, no process left behind"
+echo "SMOKE OK"
