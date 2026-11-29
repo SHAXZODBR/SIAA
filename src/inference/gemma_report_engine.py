@@ -46,7 +46,6 @@
 ================================================================================
 """
 
-import json
 import requests
 from typing import Optional
 from dataclasses import dataclass, field
@@ -430,8 +429,18 @@ class GemmaReportEngine:
             logger.warning(f"Ollama not available: {e}. Install from https://ollama.com")
             return False
 
-    def _generate_ollama(self, system_prompt: str, user_prompt: str) -> str:
+    def _generate_ollama(self, system_prompt: str, user_prompt: str, *,
+                         temperature: Optional[float] = None,
+                         max_tokens: Optional[int] = None,
+                         seed: Optional[int] = None) -> str:
         """Call Ollama API for generation."""
+        options = {
+            'temperature': self.temperature if temperature is None else temperature,
+            'num_predict': self.max_tokens if max_tokens is None else max_tokens,
+            'top_p': 0.9,
+        }
+        if seed is not None:
+            options['seed'] = seed
         try:
             resp = requests.post(
                 f'{self.ollama_url}/api/generate',
@@ -440,11 +449,7 @@ class GemmaReportEngine:
                     'prompt': user_prompt,
                     'system': system_prompt,
                     'stream': False,
-                    'options': {
-                        'temperature': self.temperature,
-                        'num_predict': self.max_tokens,
-                        'top_p': 0.9,
-                    },
+                    'options': options,
                 },
                 timeout=120,
             )
@@ -678,51 +683,35 @@ class GemmaReportEngine:
         context_findings: list[dict],
         report_text: str,
         language: str = 'ru',
+        model_notes: Optional[list[str]] = None,
+        sequences: Optional[list[str]] = None,
     ) -> str:
-        """Answer radiologist's follow-up questions about the AI analysis.
+        """Answer the radiologist's question about the AI output of a study.
 
-        Example:
-            answer_question("Могло ли это быть туберкулезом?", findings, report)
+        The assistant has not seen the images: it is told only the detector
+        output, the summary text and the model's validation note, and it is
+        forbidden to confirm or exclude a diagnosis or to call a study normal
+        (rules and answer screening live in assistant_qa).
+
+        Returns '' when no language model is available or it produced nothing,
+        so the caller can report the assistant as unavailable.
         """
         if self.backend not in ('ollama', 'google_ai'):
-            return "Q&A requires Ollama or Google AI backend"
+            return ''
+        from src.inference import assistant_qa as qa
 
-        qa_prompts = {
-            'ru': f"""Ты — врач-рентгенолог. Отвечай кратко и по делу на вопросы коллег.
-
-Контекст исследования:
-{report_text}
-
-Находки AI: {json.dumps(context_findings, ensure_ascii=False)}
-
-Вопрос коллеги: {question}
-
-Ответь профессионально, используя медицинскую терминологию. Если вопрос выходит за рамки данных, так и скажи.""",
-
-            'uz': f"""Siz rentgenolog shifokorsiz. Hamkasblarning savollariga qisqa va aniq javob bering.
-
-Tekshiruv konteksti:
-{report_text}
-
-AI topilmalari: {json.dumps(context_findings, ensure_ascii=False)}
-
-Hamkasbning savoli: {question}
-
-Tibbiy terminologiyadan foydalanib, professional javob bering.""",
-
-            'en': f"""You are a radiologist. Answer colleagues' questions briefly and to the point.
-
-Study context:
-{report_text}
-
-AI findings: {json.dumps(context_findings)}
-
-Colleague's question: {question}
-
-Answer professionally using medical terminology.""",
-        }
-
-        prompt = qa_prompts.get(language, qa_prompts['ru'])
+        system_prompt, user_prompt = qa.build_prompt(
+            question, context_findings, report_text, language,
+            model_notes=model_notes, sequences=sequences)
         if self.backend == 'google_ai':
-            return self._generate_google_ai("", prompt)
-        return self._generate_ollama("", prompt)
+            raw = self._generate_google_ai(system_prompt, user_prompt)
+        else:
+            raw = self._generate_ollama(system_prompt, user_prompt,
+                                        temperature=qa.TEMPERATURE, max_tokens=qa.MAX_TOKENS, seed=qa.SEED)
+        answer, replaced = qa.finalize_answer(raw, context_findings, language,
+                                              model_notes=model_notes, sequences=sequences)
+        if replaced:
+            # No text is logged: a question or an answer can name a patient.
+            logger.warning("Ask-AI: the model's answer broke a rule (verdict word or copied prompt); "
+                           "the fixed safe answer was sent instead")
+        return answer

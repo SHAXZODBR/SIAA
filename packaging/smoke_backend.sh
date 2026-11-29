@@ -53,6 +53,12 @@ print(f"status={h.get('status')} version={h.get('version')} offline={h.get('offl
 for key, m in (h.get('models') or {}).items():
     print(f"  {key:20s} {'loaded' if m.get('loaded') else 'NOT loaded':10s} {m.get('reason', '')}")
 assert h.get('status') in ('ok', 'degraded'), f"unexpected /health status: {h.get('status')!r}"
+# Compressed pixel data: a frozen build can silently lose a decoder library or its plug-in
+# metadata. The backend decodes one synthetic image per family (src/utils/dicom_selftest.py).
+dec = h.get('dicom_decoders') or {}
+for name, result in (dec.get('syntaxes') or {}).items():
+    print(f"  decoder {name:20s} {result}")
+assert dec.get('ok') is True, f"the frozen backend cannot decode compressed DICOM pixel data: {dec}"
 if sys.argv[2] == '1':
     assert h.get('status') == 'ok', "validated triage model was restored but /health is not 'ok' (brain_triage did not load)"
 print("SMOKE OK")

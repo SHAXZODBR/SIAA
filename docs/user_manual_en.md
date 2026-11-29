@@ -137,7 +137,7 @@ The brain panel does **not** draw lesion heat-maps or locations; the viewer show
 3. **Edit** (pencil icon) unlocks the text. Edit freely: the draft is only a starting point. The label *Draft edited by the doctor* appears, and your edit is stored on the server as a correction (used to improve future models; no patient identifiers are attached).
 4. Everything above the signature line is an **AI DRAFT** until you sign. Draft PDFs carry the banner **AI DRAFT — NOT SIGNED** and a `_DRAFT` suffix in the file name.
 
-The **Ask AI** tab lets you ask the local language model questions in the context of the current findings and report. Its answers are informational only and are not a diagnosis; nothing you type leaves the PC.
+The **Ask AI** tab lets you ask the local language model questions about the AI result of the selected study. The assistant has not seen the images: it knows only the AI result (flagged or not flagged), the model's validation figures and the sequences found. It can explain what a flag means, how reliable it is and general radiology terms. It cannot tell you what is on the scan, and it never calls a study normal. Its answers are informational only and are not a diagnosis; nothing you type leaves the PC. The small local model answers best in English and Russian; its Uzbek answers can be clumsy.
 
 ---
 

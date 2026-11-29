@@ -45,7 +45,7 @@ Owners: **V** = vendor, **C** = clinic (pilot lead / head of department), **IT**
 
 ## 6. Verification
 
-- [ ] **IT** — Open `http://127.0.0.1:8000/health` on the PC: `status` is ok, `version` is 1.1.0, `license.mode` is `licensed`, `offline` is true, `ai_settings.show_pending_detectors` is false, `models.brain_triage.loaded` is true and `models.brain_triage.identity` equals the identity in the vendor README; in Preferences → AI models the *Model registry* list shows the triage model with the status *Validated*.
+- [ ] **IT** — Open `http://127.0.0.1:8000/health` on the PC: `status` is ok, `version` is 1.1.0, `license.mode` is `licensed`, `offline` is true, `ai_settings.show_pending_detectors` is false, `dicom_decoders.ok` is true, `models.brain_triage.loaded` is true and `models.brain_triage.identity` equals the identity in the vendor README; in Preferences → AI models the *Model registry* list shows the triage model with the status *Validated*.
 - [ ] **IT** — Status line of the app shows **AI server: online**; no red banner.
 - [ ] **C** — Upload one brain MRI study chosen by the pilot lead. The Findings tab shows the *Study triage* card with the **Validated** badge and no tumour card; a head CT, if tried, shows "not analysed by AI".
 - [ ] **C** — Export a **draft** PDF of that study and check: clinic letterhead, application version 1.1.0, the triage model identity (12 characters) equal to the identity in the vendor README, the decision threshold, the disclaimer and the red *AI DRAFT — NOT SIGNED* line. Destroy the test PDF afterwards according to clinic rules.

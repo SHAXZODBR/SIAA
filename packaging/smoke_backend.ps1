@@ -57,6 +57,17 @@ try {
         Write-Host ('  {0,-20} {1,-10} {2}' -f $entry.Name, $state, $m.reason)
     }
     if ($Health.status -notin @('ok', 'degraded')) { throw "unexpected /health status: $($Health.status)" }
+    # Compressed pixel data: a frozen build can silently lose a decoder library or its plug-in
+    # metadata. The backend decodes one synthetic image per family (src/utils/dicom_selftest.py).
+    $Decoders = $Health.dicom_decoders
+    if ($null -ne $Decoders -and $null -ne $Decoders.syntaxes) {
+        foreach ($entry in $Decoders.syntaxes.PSObject.Properties) {
+            Write-Host ('  decoder {0,-20} {1}' -f $entry.Name, $entry.Value)
+        }
+    }
+    if ($null -eq $Decoders -or $Decoders.ok -ne $true) {
+        throw "the frozen backend cannot decode compressed DICOM pixel data: $($Decoders | ConvertTo-Json -Compress -Depth 4)"
+    }
     if ($env:REQUIRE_VALIDATED -eq '1' -and $Health.status -ne 'ok') {
         throw "validated triage model was restored but /health is not 'ok' (brain_triage did not load)"
     }

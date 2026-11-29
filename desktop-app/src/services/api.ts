@@ -660,12 +660,17 @@ export async function askAIQuestion(
   findings: any[],
   reportText: string,
   language: Lang = 'ru',
+  modelNotes: string[] = [],
+  sequences: string[] = [],
 ): Promise<string> {
   const res = await inferenceAPI.post('/report/ask', {
     question,
     findings,
     report_text: reportText,
     language,
+    // what the assistant may quote about reliability, and which sequences exist
+    model_notes: modelNotes,
+    sequences,
   }, { timeout: 60000 });
   return res.data.answer;
 }

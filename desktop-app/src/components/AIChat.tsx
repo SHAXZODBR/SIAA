@@ -18,6 +18,8 @@ const GENERAL_SUGGESTIONS: I18nKey[] = ['chat.g1', 'chat.g2', 'chat.g3', 'chat.g
  * Ask-AI panel — the doctor asks follow-up questions about the analysis.
  * Answered by the local report-assistant LLM (POST /report/ask); the backend
  * name comes from /health, nothing is hard-coded here.
+ * The assistant has not seen the images: it is told the detector output, the
+ * model's validation note and the sequences found, and the panel says so.
  */
 export default function AIChat() {
   const { selectedStudyId, aiResults, settings, health } = useAppStore();
@@ -61,6 +63,8 @@ export default function AIChat() {
       // If a study is selected, include findings as context. Otherwise, general Q&A.
       const findings = result?.findings.map((f) => ({
         class_name: f.className,
+        finding: f.finding,
+        detector: f.detector,
         confidence: f.confidence,
         location: f.location,
         positive: f.positive,
@@ -69,11 +73,19 @@ export default function AIChat() {
 
       const context = result?.overallImpression || t('chat.noStudyContext');
 
+      // The validation note of each model that actually ran: the only reliability
+      // figures the assistant is allowed to quote.
+      const modelNotes = (result?.modelIdentity || [])
+        .filter((m) => m.validationNote && m.sha256_12)
+        .map((m) => `${m.displayName}: ${m.validationNote}`);
+
       const answer = await askAIQuestion(
         text.trim(),
         findings,
         context,
         settings.language,
+        modelNotes,
+        result?.sequencesPresent || [],
       );
 
       const aiMsg: ChatMessage = {
@@ -154,9 +166,6 @@ export default function AIChat() {
                 {q}
               </button>
             ))}
-            <div className="text-[10px] text-ink-500 px-1 pt-2">
-              {t('chat.hint')}
-            </div>
           </div>
         )}
 
@@ -211,6 +220,10 @@ export default function AIChat() {
 
       {/* Input */}
       <div className="p-3 border-t border-ink-800 bg-ink-950/30">
+        {/* Always on screen, not only before the first question */}
+        <div className="text-[10px] text-ink-400 leading-snug mb-2">
+          {t('chat.hint')}
+        </div>
         <div className="relative">
           <textarea
             ref={inputRef}

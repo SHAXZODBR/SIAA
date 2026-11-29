@@ -3,9 +3,9 @@ decision thresholding and the weights hash in model_identity.
 
 Unit tests build SYNTHETIC pydicom studies in a temp dir (a 1-image scout
 with ImageType LOCALIZER, a 30-slice 'Brain Std' axial series, a 30-slice
-'Bone' series). The integration test posts the real GE head CT from the
-external HDD through POST /analyze/study and is skipped when the disk is not
-mounted (SENTINEL_TEST_CT_HEAD_DIR overrides the path).
+'Bone' series). The integration test posts a real GE head CT study through
+POST /analyze/study. It runs only when SENTINEL_TEST_CT_HEAD_DIR points to the
+study folder; no real folder name is kept in this file.
 """
 
 import base64
@@ -24,10 +24,10 @@ from pydicom.uid import CTImageStorage, ExplicitVRLittleEndian, generate_uid
 from src.inference.model_registry import HEAD_CT, REGISTRY, EMPTY_SHA256, ModelCard
 from src.pipeline import ct_head_selection as chs
 
-REAL_CT_HEAD_DIR = Path(os.environ.get(
-    "SENTINEL_TEST_CT_HEAD_DIR",
-    "/Volumes/Transcend/new1/1.2.840.113619.2.25.4.123439150.1785398484.165",
-))
+# The real study is named only through the environment: a scan folder name is an
+# identifier of a real study and does not belong in a tracked file.
+_REAL_CT_ENV = os.environ.get("SENTINEL_TEST_CT_HEAD_DIR", "").strip()
+REAL_CT_HEAD_DIR = Path(_REAL_CT_ENV) if _REAL_CT_ENV else None
 EMPTY_SHA12 = EMPTY_SHA256[:12]          # 'e3b0c44298fc'
 SCOUT_RE = re.compile(r"scout|localizer|topogram|scano", re.I)
 PNG_MAGIC = b"\x89PNG\r\n\x1a\n"
@@ -425,7 +425,7 @@ def test_weights_hash_never_empty_digest(tmp_path):
 # ─── (c) integration: the real GE head CT through POST /analyze/study ──────
 
 def _real_ct_paths() -> list[Path]:
-    if not REAL_CT_HEAD_DIR.is_dir():
+    if REAL_CT_HEAD_DIR is None or not REAL_CT_HEAD_DIR.is_dir():
         return []
     return sorted(REAL_CT_HEAD_DIR.rglob("*.dcm"))
 
@@ -434,7 +434,7 @@ def _real_ct_paths() -> list[Path]:
 def real_ct_result(client) -> dict:
     paths = _real_ct_paths()
     if not paths:
-        pytest.skip(f"real head CT not available at {REAL_CT_HEAD_DIR} (set SENTINEL_TEST_CT_HEAD_DIR)")
+        pytest.skip("no real head CT study configured (set SENTINEL_TEST_CT_HEAD_DIR to its folder)")
     files = [("files", (p.name, p.read_bytes(), "application/dicom")) for p in paths]
     r = client.post("/analyze/study", files=files)
     assert r.status_code == 200, r.text

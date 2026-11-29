@@ -292,6 +292,7 @@ Start with **`GET http://127.0.0.1:8000/health`** (open it in a browser on the P
 { "status": "ok" | "degraded" | "error", "version": "1.1.0", "device": "cpu",
   "auth_required": true, "offline": true,
   "ai_settings": { "show_pending_detectors": false, "source": "default" },
+  "dicom_decoders": { "ok": true, "syntaxes": { "JPEG Lossless SV1": "ok", "JPEG 2000 Lossless": "ok", "…": "ok" } },
   "models": { "brain_triage": {"loaded": true, "reason": "…", "identity": "<12 hex>"},
               "brain_tumor_class": {"loaded": false, "reason": "not loaded"},
               "chest": {"loaded": false, "reason": "not loaded"} },

@@ -139,7 +139,7 @@ Bosh miya paneli zararlanish issiqlik xaritalarini yoki joylashuvini chizmaydi; 
 3. **Tahrirlash** (qalam belgisi) matnni ochadi. Erkin tahrirlang: qoralama — faqat boshlang‘ich nuqta. *Qoralama shifokor tomonidan o‘zgartirilgan* yorlig‘i paydo bo‘ladi va tahriringiz serverda tuzatish sifatida saqlanadi (kelajakdagi modellarni yaxshilash uchun ishlatiladi; bemor identifikatorlari biriktirilmaydi).
 4. Imzo chizig‘idan yuqoridagi hamma narsa siz imzolamaguningizcha **AI QORALAMASI** hisoblanadi. Qoralama PDF larida **AI QORALAMASI — IMZOLANMAGAN** banneri va fayl nomida `_DRAFT` qo‘shimchasi bo‘ladi.
 
-**AI dan so‘rash** yorlig‘i joriy topilmalar va hisobot kontekstida mahalliy til modeliga savol berish imkonini beradi. Uning javoblari faqat ma’lumot uchun, tashxis emas; siz yozgan hech narsa kompyuterdan tashqariga chiqmaydi.
+**AI dan so‘rash** yorlig‘i tanlangan tekshiruv bo‘yicha AI natijasi haqida mahalliy til modeliga savol berish imkonini beradi. Yordamchi tasvirlarni ko‘rmagan: u faqat AI natijasini (belgilangan yoki belgilanmagan), modelning validatsiya ko‘rsatkichlarini va topilgan ketma-ketliklarni biladi. U belgi nimani anglatishini, qanchalik ishonchli ekanini va radiologiyaning umumiy atamalarini tushuntira oladi. U tasvirda nima borligini ayta olmaydi va hech qachon tekshiruvni me’yorda deb aytmaydi. Uning javoblari faqat ma’lumot uchun, tashxis emas; siz yozgan hech narsa kompyuterdan tashqariga chiqmaydi. Kichik mahalliy model ingliz va rus tillarida yaxshiroq javob beradi; o‘zbek tilidagi javoblari g‘aliz bo‘lishi mumkin.
 
 ---
 

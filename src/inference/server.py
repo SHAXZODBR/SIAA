@@ -145,6 +145,10 @@ class QuestionRequest(BaseModel):
     findings: list[dict]
     report_text: str
     language: str = 'ru'
+    # Validation notes of the models that produced the findings ("name: note"),
+    # and the sequences found in the study. Both optional: older clients omit them.
+    model_notes: list[str] = Field(default_factory=list)
+    sequences: list[str] = Field(default_factory=list)
 
 
 # ==================== Global State ====================
@@ -766,6 +770,19 @@ def _cached_identity(key: str) -> Optional[str]:
         return None
 
 
+def _dicom_decoders() -> dict:
+    """Can this build read compressed pixel data (JPEG Lossless, JPEG-LS, JPEG 2000, RLE)?
+
+    Result of src/utils/dicom_selftest.py: decoded once per process, then cached, so the
+    polled /health stays cheap. Never raises: /health must answer even when a decoder
+    library is missing from a frozen build, which is exactly what this reports."""
+    try:
+        from src.utils.dicom_selftest import run as _selftest
+        return _selftest()
+    except Exception as e:
+        return {'ok': False, 'syntaxes': {}, 'error': type(e).__name__}
+
+
 @app.get("/health")
 def health_check():
     """Public health/contract endpoint (API contract v1 — polled by the desktop app).
@@ -801,6 +818,7 @@ def health_check():
         'offline': OFFLINE,
         'data_dir': str(DATA_DIR),
         'ai_settings': get_ai_settings(),
+        'dicom_decoders': _dicom_decoders(),
         # legacy fields (scripts/production_smoke_test.py, start.sh)
         'model_loaded': state.model is not None,
         'uptime_seconds': round(time.time() - state.start_time, 1),
@@ -1739,16 +1757,19 @@ async def ask_question(req: QuestionRequest, user: dict = Depends(clinical_auth(
         raise HTTPException(status_code=503, detail="Gemma engine not available")
 
     try:
-        answer = state.gemma_engine.answer_question(
-            question=req.question,
-            context_findings=req.findings,
-            report_text=req.report_text,
-            language=req.language,
-        )
-        return {"answer": answer, "language": req.language}
+        kwargs = dict(question=req.question, context_findings=req.findings,
+                      report_text=req.report_text, language=req.language)
+        for name, value in (('model_notes', req.model_notes), ('sequences', req.sequences)):
+            if value and _engine_accepts(state.gemma_engine.answer_question, name):
+                kwargs[name] = value
+        answer = state.gemma_engine.answer_question(**kwargs)
     except Exception as e:
-        logger.error(f"Q&A failed: {e}")
-        raise HTTPException(status_code=500, detail=str(e))
+        logger.error(f"Q&A failed: {type(e).__name__}")
+        raise HTTPException(status_code=500, detail="Q&A failed")
+    if not (answer or '').strip():
+        # No language model, or it returned nothing: say so instead of an empty bubble.
+        raise HTTPException(status_code=503, detail="The report assistant is not available")
+    return {"answer": answer, "language": req.language}
 
 
 @app.post("/analyze/brain")
