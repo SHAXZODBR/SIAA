@@ -310,3 +310,61 @@ def test_private_key_is_ignored_anywhere_and_public_key_tracked():
     ignored = set(r.stdout.split())
     assert {"vendor_private_key.pem", "some/dir/vendor_private_key.pem"} <= ignored
     assert "vendor_keys/vendor_public_key.pem" not in ignored
+
+
+# ─── clock checks: the expiry date is only as good as the PC clock ───────────
+
+def test_system_date_before_the_issue_date_is_refused(trusted):
+    """The issue date is signed. A PC whose date is earlier has a wrong clock (flat CMOS
+    battery) or one that was set back to stretch the licence: refused until corrected."""
+    today = datetime.date.today()
+    data = lic.sign_license(_license(), trusted)
+    assert lic.verify_license(data, MACHINE).valid
+    assert lic.verify_license(data, MACHINE, today=today - datetime.timedelta(days=1)).valid   # time zones
+    back = lic.verify_license(data, MACHINE, today=today - datetime.timedelta(days=30))
+    assert not back.valid
+    assert "earlier than the licence issue date" in back.reason and "correct the date" in back.reason
+    assert back.license is not None and back.license.customer == "Test Clinic"
+
+
+def test_expiry_is_still_checked_after_the_clock_check(trusted):
+    today = datetime.date.today()
+    data = lic.sign_license(_license(), trusted)
+    late = lic.verify_license(data, MACHINE, today=today + datetime.timedelta(days=400))
+    assert not late.valid and "expired" in late.reason
+
+
+def test_licence_without_a_readable_issue_date_is_not_refused_for_it(trusted):
+    data = lic.sign_license(_license(issued_at="unknown"), trusted)
+    assert lic.verify_license(data, MACHINE).valid
+
+
+def test_clock_behind_activity_needs_more_than_the_tolerance():
+    day = datetime.date(2031, 3, 10)
+    assert lic.clock_behind_activity("2031-03-20T09:00:00", today=day) is True       # ten days behind
+    assert lic.clock_behind_activity("2031-03-12 08:00:00", today=day) is False      # within two days
+    assert lic.clock_behind_activity("2031-03-01T09:00:00", today=day) is False      # normal: activity in the past
+    assert lic.clock_behind_activity(None, today=day) is False
+    assert lic.clock_behind_activity("not a date", today=day) is False
+
+
+def test_server_reports_a_clock_behind_the_last_activity_without_locking(client, monkeypatch):
+    """Reported in the licence status and the audit log; analysis stays available."""
+    from src.inference import server as srv
+    from src.inference.auth_routes import db
+
+    before_valid, before_info = srv.state.license_valid, dict(srv.state.license_info or {})
+    far = (datetime.date.today() + datetime.timedelta(days=90)).isoformat() + "T10:00:00"
+    monkeypatch.setattr(db, "latest_audit_timestamp", lambda: far)
+    try:
+        assert srv._note_clock_behind_activity() is True
+        assert srv.state.license_info["clock_behind_last_activity"] is True
+        assert srv.state.license_valid == before_valid                       # never enforced
+        assert client.get("/license/status").json()["info"]["clock_behind_last_activity"] is True
+        row = db.get_audit_log(limit=5)[0]
+        assert row["action"] == "clock_behind_activity" and far[:10] in row["details"]
+        monkeypatch.undo()
+        assert srv._note_clock_behind_activity() is False
+        assert srv.state.license_info["clock_behind_last_activity"] is False
+    finally:
+        srv.state.license_info = before_info

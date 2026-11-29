@@ -128,6 +128,18 @@ Pastda: ishga tushgan har bir modelning ko‘rsatiladigan nomi, 12 belgili barmo
 
 Bosh miya paneli zararlanish issiqlik xaritalarini yoki joylashuvini chizmaydi; ko‘ruvchi faqat tahlil qilingan kesimni ko‘rsatadi.
 
+### 6.6 Sizning xulosangiz (pilot tekshiruvi)
+
+Topilmalar ostida kichik kartochka bor: **Sizning xulosangiz (pilot tekshiruvi)**. Klinika pilot davomida AI ishini shu orqali o‘lchaydi (pilot baholash protokoliga qarang): kartochka *sizning* xulosangizni so‘raydi, ilova esa uni AI belgisi bilan o‘zi solishtiradi.
+
+**O‘z xulosangizni yozib bo‘lgach** javob bering, undan oldin emas:
+
+- **Ahamiyatli topilma yo‘q**: bir marta bosish kifoya.
+- **Ahamiyatli topilma bor**: so‘ng xulosangizda nima tasvirlanganini tanlang (o‘sma yoki hajmli hosila, infarkt, qon quyilishi, demiyelinizatsiya, atrofiya, surunkali qon-tomir o‘zgarishlari, boshqa) va **Bu tekshiruvni birinchi navbatda o‘qish kerakmidi?** savoliga javob bering: tez o‘qilishi kerak bo‘lgan topilma uchun *Ha*, surunkali, yoshga xos o‘zgarishlar uchun *Yo‘q*.
+- **Qo‘llanilmaydi**: tekshiruv pilotga kirmaydi (masalan, bola, operatsiyadan keyingi holat, ma’lumotsiz tekshiruv).
+
+Har bir bosish darhol saqlanadi, javobni keyin o‘zgartirish mumkin; oxirgi javob hisobga olinadi. Kartochkani faqat rentgenologlar va administratorlar ko‘radi. Javobingiz AI natijasini, hisobotni va PDF ni o‘zgartirmaydi va hech qachon klinikadan tashqariga yuborilmaydi. *Sozlamalar → Pilot* bo‘limida nechta tekshiruvga javob berilgani ko‘rinadi.
+
 ---
 
 ## 7. «Hisobot» yorlig‘i

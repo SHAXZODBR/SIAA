@@ -204,6 +204,72 @@ export interface AvailableModel {
   classes: string[];
 }
 
+// ─── Pilot check (GET/PUT /study/{id}/pilot_check, GET /pilot/summary) ─────────
+
+/** The radiologist's own conclusion about a study. */
+export type PilotReading = 'normal' | 'abnormal' | 'na';
+/** What the radiologist's report describes (abnormal readings only). */
+export type PilotFindingClass =
+  | 'tumor' | 'stroke' | 'hemorrhage' | 'demyelination' | 'atrophy' | 'vascular' | 'other';
+
+export interface PilotCheck {
+  studyId: string;
+  reading: PilotReading;
+  findingClass: PilotFindingClass | null;
+  /** Should this study have been read first? null = not answered. */
+  priorityFinding: boolean | null;
+  /** Reading compared with the flag of the validated detector (derived by the server). */
+  decision: 'agree' | 'disagree' | 'na';
+  aiFlag: boolean | null;
+  modelFingerprint: string | null;
+  updatedAt: string | null;
+}
+
+/** k of n, with the share and (for the two headline figures) a 95% Wilson interval. */
+export interface PilotRate {
+  k: number;
+  n: number;
+  value: number | null;
+  ci: [number, number] | null;
+}
+
+export interface PilotAgeBand {
+  band: string;
+  checked: number;
+  sensitivity: PilotRate;
+  specificity: PilotRate;
+}
+
+export interface PilotSummary {
+  modelFingerprint: string | null;
+  /** Every saved reading, whatever the model version. */
+  checked: number;
+  /** Readings counted in the figures below: normal or abnormal, with an AI result, current model. */
+  scored: number;
+  scoredNormal: number;
+  scoredAbnormal: number;
+  notScored: number;
+  otherVersions: number;
+  sensitivity: PilotRate;
+  specificity: PilotRate;
+  ppv: PilotRate;
+  npv: PilotRate;
+  flagRate: PilotRate;
+  byAgeBand: PilotAgeBand[];
+  ageRule: { sensitivity: PilotRate; specificity: PilotRate };
+  priorityFlagged: PilotRate;
+  otherFlagged: PilotRate;
+  targets: {
+    checked: number;
+    normal: number;
+    sensitivity: number;
+    specificity: number;
+    enoughStudies: boolean;
+    sensitivityMet: boolean | null;
+    specificityMet: boolean | null;
+  };
+}
+
 // Modality icon mapping
 export const MODALITY_ICONS: Record<string, string> = {
   CR: 'X-Ray',

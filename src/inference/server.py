@@ -518,6 +518,7 @@ async def lifespan(app: FastAPI):
             logger.warning(f"License check failed (running in demo mode): {e}")
             state.license_valid = False
             state.license_info = {'mode': 'demo', 'reason': str(e)}
+    _note_clock_behind_activity()
 
     config = get_config()
     state.config = config
@@ -862,6 +863,28 @@ async def audit_log_view(limit: int = 200, admin: dict = Depends(require_admin))
     """Admin-only: recent audit entries for compliance / medical-legal review."""
     from src.inference.auth_routes import db as _db
     return {"entries": _db.get_audit_log(limit=limit)}
+
+
+def _note_clock_behind_activity() -> bool:
+    """Record (never enforce) a system date that is earlier than this install's newest audit
+    entry: the trace a clock set back to stretch a licence leaves, and equally the trace of a
+    date typed wrongly by hand. It is logged, audit-logged and shown in the licence status and
+    the diagnostics export, so support sees it; nobody is locked out by it. Never raises."""
+    try:
+        from src.inference.auth_routes import db as _db
+        from src.utils.license import clock_behind_activity
+        latest = _db.latest_audit_timestamp()
+        behind = clock_behind_activity(latest)
+        state.license_info = dict(state.license_info or {}, clock_behind_last_activity=behind)
+        if behind:
+            logger.warning(f"System date is earlier than the last recorded activity ({str(latest)[:10]}) — "
+                           "check the date and time of this PC")
+            _db.log_action('system', 'clock_behind_activity', 'system', 'clock',
+                           details=f"last_activity={str(latest)[:10]}")
+        return behind
+    except Exception as e:                                   # pragma: no cover - defensive
+        logger.debug(f"clock check skipped: {e}")
+        return False
 
 
 def _license_status_dict() -> dict:

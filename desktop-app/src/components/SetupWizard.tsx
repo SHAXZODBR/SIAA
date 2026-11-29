@@ -6,6 +6,7 @@ import { useT, LANGS, langName, langShort } from '../i18n';
 import type { I18nKey } from '../i18n';
 import { PRODUCT_NAME } from '../services/appInfo';
 import LicensePanel from './LicensePanel';
+import BrandMark from './BrandMark';
 
 const STEPS = ['language', 'clinic', 'server', 'license', 'support'] as const;
 type StepId = (typeof STEPS)[number];
@@ -124,11 +125,7 @@ export default function SetupWizard() {
         <aside className="w-64 border-r border-ink-800 bg-ink-950/40 flex flex-col">
           <div className="p-5 border-b border-ink-800">
             <div className="flex items-center gap-2 mb-3">
-              <div className="w-7 h-7 bg-gradient-to-br from-accent-400 to-accent-700 rounded-lg flex items-center justify-center">
-                <svg className="w-4 h-4 text-white" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2}>
-                  <path strokeLinecap="round" strokeLinejoin="round" d="M9 12l2 2 4-4m5.618-4.016A11.955 11.955 0 0112 2.944a11.955 11.955 0 01-8.618 3.04A12.02 12.02 0 003 9c0 5.591 3.824 10.29 9 11.622 5.176-1.332 9-6.03 9-11.622 0-1.042-.133-2.052-.382-3.016z" />
-                </svg>
-              </div>
+              <BrandMark size={28} />
               <span className="text-xs font-semibold text-ink-200 tracking-wide">{PRODUCT_NAME}</span>
             </div>
             <h1 className="text-base font-bold text-ink-100">{t('wizard.title')}</h1>

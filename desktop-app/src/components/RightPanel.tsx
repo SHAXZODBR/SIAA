@@ -15,6 +15,7 @@ import { getAppVersion } from '../services/appInfo';
 import { rejectionReasonKey } from '../services/adminTools';
 import { useT, LANGS, langShort, formatDate, formatDateTime } from '../i18n';
 import AIChat from './AIChat';
+import { PilotCheckCard } from './PilotCheck';
 
 /** Validation-status badge: validated = green, pending = amber, experimental = grey. */
 function statusPillClass(status: string): string {
@@ -174,6 +175,9 @@ function FindingsTab({ result, lang }: { result: AIResult | null; lang: Lang }) 
           />
         ))}
       </div>
+
+      {/* The doctor's own reading, after their report: one click (pilot protocol, section 5) */}
+      <PilotCheckCard studyId={result.studyId} />
 
       <ModelIdentityList
         models={result.modelIdentity}

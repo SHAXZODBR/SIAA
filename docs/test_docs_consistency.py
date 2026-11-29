@@ -79,7 +79,9 @@ ROUTES = ["/auth/login", "/analyze/study", "/report/sign", "/studies", "/health"
           "/audit/log", "/license/status", "/auth/register", "/auth/users", "/auth/me",
           "/report/save_correction", "/study/{id}",
           # v1.1.0 (finish-line contract): AI settings, diagnostics export, per-clinic model import
-          "/settings/ai", "/diagnostics", "/models/import"]
+          "/settings/ai", "/diagnostics", "/models/import",
+          # pilot check: running figures and the log export
+          "/pilot/summary", "/pilot/export.csv"]
 
 
 @pytest.mark.parametrize("route", ROUTES)

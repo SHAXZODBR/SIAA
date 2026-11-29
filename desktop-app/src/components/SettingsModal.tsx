@@ -11,15 +11,18 @@ import { useT, useLang, LANGS, langName, dictionarySizes } from '../i18n';
 import type { I18nKey } from '../i18n';
 import { PRODUCT_NAME, VENDOR_NAME, VENDOR_SITE, getPackageVersion } from '../services/appInfo';
 import LicensePanel from './LicensePanel';
+import BrandMark from './BrandMark';
+import { PilotSection } from './PilotCheck';
 import { HealthSummary } from './SetupWizard';
 
-type SectionId = 'general' | 'connections' | 'language' | 'ai' | 'license' | 'shortcuts' | 'about';
+type SectionId = 'general' | 'connections' | 'language' | 'ai' | 'pilot' | 'license' | 'shortcuts' | 'about';
 
 const SECTIONS: { id: SectionId; labelKey: I18nKey; icon: string }[] = [
   { id: 'general', labelKey: 'settings.general', icon: '⚕' },
   { id: 'connections', labelKey: 'settings.connections', icon: '⇄' },
   { id: 'language', labelKey: 'settings.language', icon: '🌐' },
   { id: 'ai', labelKey: 'settings.ai', icon: '🧠' },
+  { id: 'pilot', labelKey: 'settings.pilot', icon: '✓' },
   { id: 'license', labelKey: 'settings.license', icon: '🔑' },
   { id: 'shortcuts', labelKey: 'settings.shortcuts', icon: '⌨' },
   { id: 'about', labelKey: 'settings.about', icon: 'ⓘ' },
@@ -39,6 +42,8 @@ function isSection(v: string): v is SectionId {
  *   AI models → "Show unvalidated (pending) detectors"  GET/PUT /settings/ai
  *   AI models → "Import model bundle"   shell IPC model-bundle:import → POST /models/import
  *   About     → "Export diagnostics"    GET /diagnostics → shell IPC diagnostics:save
+ *   Pilot     → "Export the log (CSV)"  GET /pilot/export.csv → shell IPC pilot-log:save
+ *               (the figures on that page are open to every signed-in role)
  */
 export default function SettingsModal() {
   const { settingsOpen, settingsSection, closeSettings, settings, updateSettings } = useAppStore();
@@ -102,6 +107,7 @@ export default function SettingsModal() {
           {section === 'connections' && <ConnectionsSection settings={settings} update={updateSettings} />}
           {section === 'language' && <LanguageSection settings={settings} update={updateSettings} />}
           {section === 'ai' && <AISection />}
+          {section === 'pilot' && <PilotSection />}
           {section === 'license' && <LicenseSection />}
           {section === 'shortcuts' && <ShortcutsSection />}
           {section === 'about' && <AboutSection />}
@@ -674,11 +680,7 @@ function AboutSection() {
       <SectionHeader title={t('settings.aboutTitle', { product: PRODUCT_NAME })} />
       <div className="p-6">
         <div className="flex items-center gap-4 mb-6">
-          <div className="w-16 h-16 bg-gradient-to-br from-accent-400 to-accent-700 rounded-2xl flex items-center justify-center">
-            <svg className="w-8 h-8 text-white" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2}>
-              <path strokeLinecap="round" strokeLinejoin="round" d="M9 12l2 2 4-4m5.618-4.016A11.955 11.955 0 0112 2.944a11.955 11.955 0 01-8.618 3.04A12.02 12.02 0 003 9c0 5.591 3.824 10.29 9 11.622 5.176-1.332 9-6.03 9-11.622 0-1.042-.133-2.052-.382-3.016z" />
-            </svg>
-          </div>
+          <BrandMark size={64} title={`SIAA, ${PRODUCT_NAME}`} />
           <div>
             <h3 className="text-xl font-bold text-ink-100">{PRODUCT_NAME}</h3>
             <div className="text-xs text-ink-400">{t('common.version')} {getPackageVersion()}</div>

@@ -1,0 +1,115 @@
+"""packaging/ci_status.py: the pure parts of the tool that follows a GitHub build without `gh`.
+
+No network and no sign-in here: the helpers are fed the shapes the GitHub API returns.
+"""
+
+import importlib.util
+from pathlib import Path
+
+import pytest
+
+REPO = Path(__file__).resolve().parents[1]
+spec = importlib.util.spec_from_file_location("ci_status", REPO / "packaging" / "ci_status.py")
+ci = importlib.util.module_from_spec(spec)
+spec.loader.exec_module(ci)
+
+RUNS = [
+    {"id": 30, "head_branch": "main", "event": "workflow_dispatch"},
+    {"id": 20, "head_branch": "v1.1.0-rc1", "event": "push"},
+    {"id": 10, "head_branch": "v1.0.0-rc6", "event": "push"},
+]
+
+
+def test_pick_run_by_id_by_tag_or_newest():
+    assert ci.pick_run(RUNS)["id"] == 30
+    assert ci.pick_run(RUNS, tag="v1.1.0-rc1")["id"] == 20
+    assert ci.pick_run(RUNS, run_id=10)["id"] == 10
+    assert ci.pick_run(RUNS, run_id=99) is None
+    assert ci.pick_run(RUNS, tag="v9") is None
+    assert ci.pick_run([]) is None
+
+
+def test_failed_steps_lists_only_jobs_that_did_not_succeed():
+    jobs = [
+        {"name": "tests", "conclusion": "success", "steps": [{"name": "pytest", "conclusion": "success"}]},
+        {"name": "windows", "conclusion": "failure",
+         "steps": [{"name": "Freeze backend", "conclusion": "success"}, {"name": "Restore model", "conclusion": "failure"}]},
+        {"name": "macos", "conclusion": "cancelled", "steps": []},
+        {"name": "queued", "conclusion": None, "steps": []},
+    ]
+    out = ci.failed_steps(jobs)
+    assert [(j["name"], [s["name"] for s in steps]) for j, steps in out] == [("windows", ["Restore model"]), ("macos", [])]
+
+
+LOG = "\n".join([
+    "2031-01-05T10:00:00.1234567Z ##[group]Run actions/checkout@v4",
+    "2031-01-05T10:00:01.0000000Z checkout line",
+    "2031-01-05T10:00:02.0000000Z ##[group]Run \"$PYTHON\" -m pytest -q -m \"not slow\"",
+    "2031-01-05T10:00:03.0000000Z shell: /usr/bin/bash -e {0}",
+    "2031-01-05T10:00:04.0000000Z FAILED tests/test_x.py::test_y - assert 1 == 2",
+    "2031-01-05T10:00:05.9000000Z 1 failed, 9 passed in 3.21s",
+    "2031-01-05T10:00:06.0000000Z ##[group]Run actions/setup-node@v4",
+    "2031-01-05T10:00:07.0000000Z node line",
+])
+
+
+def test_step_log_cuts_one_step_by_its_times_and_drops_timestamps():
+    lines = ci.step_log(LOG, "2031-01-05T10:00:02Z", "2031-01-05T10:00:05Z")
+    assert lines[0] == '##[group]Run "$PYTHON" -m pytest -q -m "not slow"'
+    assert lines[-1] == "1 failed, 9 passed in 3.21s"
+    assert "FAILED tests/test_x.py::test_y - assert 1 == 2" in lines and len(lines) == 4
+    # without the step's times: the whole log, still without timestamps
+    whole = ci.step_log(LOG)
+    assert len(whole) == 8 and not any(ln[:4] == "2031" for ln in whole)
+
+
+def test_select_lines_filters_then_keeps_the_tail():
+    lines = [f"line {i}" for i in range(10)] + ["FAILED a", "ERROR b"]
+    assert ci.select_lines(lines, r"^(FAILED|ERROR)", 5) == ["FAILED a", "ERROR b"]
+    assert ci.select_lines(lines, None, 3) == ["line 9", "FAILED a", "ERROR b"]
+    assert len(ci.select_lines(lines, None, 0)) == 12
+
+
+def test_error_notes_keep_the_reason_and_drop_runner_housekeeping():
+    notes = ci.error_notes([
+        {"annotation_level": "warning", "title": "", "message": "Node.js 20 is deprecated."},
+        {"annotation_level": "failure", "title": "", "message": "Process completed with exit code 1."},
+        {"annotation_level": "failure", "title": "Validated model bundle",
+         "message": "token rejected (HTTP 401)\nrenew MODEL_BUNDLE_TOKEN"},
+        {"annotation_level": "warning", "title": "Unsigned installer", "message": "WIN_CSC_LINK secret not set"},
+        {"annotation_level": "notice", "title": "Clinic flavour", "message": "built without the model"},
+    ])
+    assert notes == [
+        "failure: Validated model bundle: token rejected (HTTP 401) renew MODEL_BUNDLE_TOKEN",
+        "warning: Unsigned installer: WIN_CSC_LINK secret not set",
+    ]
+    assert ci.error_notes(None) == []
+
+
+def test_the_credential_is_never_sent_to_the_download_host(monkeypatch):
+    """A log, an artifact or a release asset is answered with a redirect to a signed URL on another
+    host: the request for that URL must not carry the Authorization header."""
+    import urllib.error
+
+    client = ci.Client("OWNER/NAME", token="secret-test-token-9000")
+    seen = {}
+
+    def fake_open(req, timeout=None):
+        seen["auth"] = req.get_header("Authorization")
+        raise urllib.error.HTTPError(req.full_url, 302, "Found", {"Location": "https://downloads.invalid/signed"}, None)
+
+    monkeypatch.setattr(client._no_redirect, "open", fake_open)
+    follow = client.follow_once("/repos/OWNER/NAME/actions/jobs/1/logs")
+    assert seen["auth"] == "Bearer secret-test-token-9000"                 # to api.github.com only
+    assert follow.full_url == "https://downloads.invalid/signed"
+    assert follow.get_header("Authorization") is None
+    assert "secret-test-token-9000" not in str(follow.header_items())
+
+
+def test_status_needs_no_sign_in(monkeypatch, capsys):
+    """`status` works on a machine without any stored credential."""
+    monkeypatch.setattr(ci, "_publish_module", lambda: pytest.fail("status must not look for a credential"))
+    monkeypatch.setattr(ci.Client, "json", lambda self, path, method="GET", body=None: (
+        {"workflow_runs": RUNS} if path.endswith("runs?per_page=30") else {"jobs": []}))
+    assert ci.main(["status"]) in (1, 2)
+    assert "run 30" in capsys.readouterr().out

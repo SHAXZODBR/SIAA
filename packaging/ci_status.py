@@ -1,15 +1,18 @@
 #!/usr/bin/env python3
 """Follow an installer build on GitHub Actions from the build Mac, without the `gh` tool.
 
-    python packaging/ci_status.py status                 # newest run: jobs and steps
+    python packaging/ci_status.py status                 # newest run: jobs, steps and error notes
     python packaging/ci_status.py status --tag v1.1.0    # the run of one tag
     python packaging/ci_status.py logs                   # failed steps of the newest run: log tail
     python packaging/ci_status.py logs --run 123 --grep "FAILED|Error" --tail 80
     python packaging/ci_status.py dispatch --clinic      # start the clinic-flavour build (no model inside)
+    python packaging/ci_status.py artifacts              # installers a run kept as artifacts (clinic flavour, 1 day)
+    python packaging/ci_status.py artifacts --run 123 --download ~/sentinel_installers
     python packaging/ci_status.py assets --tag v1.1.0    # installers attached to the tag's DRAFT release
-    python packaging/ci_status.py assets --tag v1.1.0 --download ~/Downloads/sentinel
+    python packaging/ci_status.py assets --tag v1.1.0 --download ~/sentinel_installers
 
-`status` uses the public API and needs no sign-in. `logs`, `dispatch` and `assets` need one: the
+`status` uses the public API and needs no sign-in. `logs`, `dispatch`, `artifacts --download` and
+`assets` need one: the
 same github.com credential `git push` uses, read from git's credential helper (macOS keychain) the
 way packaging/publish_model_bundle.py reads it. The credential is never printed, is sent to
 api.github.com only, and is dropped on the cross-host redirect GitHub answers a download with.
@@ -102,31 +105,30 @@ def pick_run(runs: list[dict], run_id: Optional[int] = None, tag: Optional[str] 
     return runs[0] if runs else None
 
 
-def failed_steps(jobs: list[dict]) -> list[tuple[dict, list[str]]]:
-    """[(job, [failed step names])] for every job that did not succeed."""
+def failed_steps(jobs: list[dict]) -> list[tuple[dict, list[dict]]]:
+    """[(job, [failed step, ...])] for every job that did not succeed."""
     out = []
     for j in jobs:
         if j.get('conclusion') in ('failure', 'timed_out', 'cancelled'):
-            out.append((j, [s.get('name', '') for s in j.get('steps', []) if s.get('conclusion') == 'failure']))
+            out.append((j, [s for s in j.get('steps', []) if s.get('conclusion') == 'failure']))
     return out
 
 
-_TS = re.compile(r'^\d{4}-\d{2}-\d{2}T[\d:.]+Z ')
+_TS = re.compile(r'^(\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2})[\d.]*Z ')
 
 
-def step_log(log: str, step_name: str) -> list[str]:
-    """Lines of one step from a job log (GitHub marks a step start with '##[group]Run ...').
-    Falls back to the whole log when the step cannot be found. Timestamps are removed."""
-    lines = [_TS.sub('', ln) for ln in log.splitlines()]
-    key = step_name.split('(')[0].strip().lower()
-    starts = [i for i, ln in enumerate(lines) if ln.startswith('##[group]Run ')]
-    if key:
-        for n, i in enumerate(starts):
-            window = ' '.join(lines[i:i + 12]).lower()
-            if key in window or any(w in window for w in key.split()[:2] if len(w) > 4):
-                end = starts[n + 1] if n + 1 < len(starts) else len(lines)
-                return lines[i:end]
-    return lines
+def step_log(log: str, started_at: Optional[str] = None, completed_at: Optional[str] = None) -> list[str]:
+    """Lines of one step from a job log, chosen by time: every log line starts with a timestamp and
+    the jobs API gives each step's start and end (to the second). Without both times the whole
+    log is returned. Timestamps are removed from the lines."""
+    lo, hi = (started_at or '')[:19], (completed_at or '')[:19]
+    out = []
+    for line in log.splitlines():
+        m = _TS.match(line)
+        if lo and hi and m and not (lo <= m.group(1) <= hi):
+            continue
+        out.append(_TS.sub('', line))
+    return out
 
 
 def select_lines(lines: list[str], pattern: Optional[str], tail: int) -> list[str]:
@@ -146,6 +148,20 @@ def _jobs(client: Client, run_id: int) -> list[dict]:
     return (client.json(f'/repos/{client.repo}/actions/runs/{run_id}/jobs?per_page=50') or {}).get('jobs', [])
 
 
+def error_notes(annotations: list[dict]) -> list[str]:
+    """The lines worth reading from a job's annotations: every failure and titled warning, without
+    the runner's own housekeeping notes. The scripts of this repository write their reason there
+    (`::error title=...::...`), so this is usually the whole diagnosis."""
+    out = []
+    for a in annotations or []:
+        level, title, message = a.get('annotation_level'), (a.get('title') or '').strip(), (a.get('message') or '').strip()
+        if level == 'failure' and message.startswith('Process completed with exit code'):
+            continue
+        if level == 'failure' or (level == 'warning' and title):
+            out.append(f"{level}: {title + ': ' if title else ''}{' '.join(message.split())}")
+    return out
+
+
 def cmd_status(client: Client, args) -> int:
     run = pick_run(_runs(client), args.run, args.tag)
     if not run:
@@ -158,7 +174,40 @@ def cmd_status(client: Client, args) -> int:
         for s in j.get('steps', []):
             if s.get('conclusion') not in ('success', 'skipped') or s.get('status') != 'completed':
                 print(f"      {s.get('number'):>2} {s.get('name')}: {s.get('status')}/{s.get('conclusion')}")
+        if j.get('status') == 'completed':
+            try:
+                notes = error_notes(client.json(f"/repos/{client.repo}/check-runs/{j['id']}/annotations"))
+            except Exception:                                         # the notes are a convenience only
+                notes = []
+            for note in notes:
+                print(f"      {note}")
     return 0 if run.get('conclusion') == 'success' else (2 if run.get('status') != 'completed' else 1)
+
+
+def cmd_artifacts(client: Client, args) -> int:
+    run = pick_run(_runs(client), args.run, args.tag)
+    if not run:
+        print('no matching run')
+        return 1
+    arts = (client.json(f"/repos/{client.repo}/actions/runs/{run['id']}/artifacts?per_page=50") or {}).get('artifacts', [])
+    print(f"run {run['id']}  {run.get('head_branch')}: {len(arts)} artifact(s)")
+    for a in arts:
+        state = 'EXPIRED' if a.get('expired') else f"expires {a.get('expires_at')}"
+        print(f"  {a['name']}  {a.get('size_in_bytes', 0) / 1048576:.0f} MB  {state}")
+    if not args.download:
+        return 0 if arts else 1
+    dest = Path(args.download).expanduser()
+    dest.mkdir(parents=True, exist_ok=True)
+    for a in arts:
+        if a.get('expired'):
+            continue
+        target = dest / f"{a['name']}.zip"
+        req = client.follow_once(f"/repos/{client.repo}/actions/artifacts/{a['id']}/zip")
+        with urllib.request.build_opener().open(req, timeout=600) as r, open(target, 'wb') as f:
+            while chunk := r.read(1 << 20):
+                f.write(chunk)
+        print(f'  saved {target} ({target.stat().st_size / 1048576:.0f} MB)')
+    return 0
 
 
 def cmd_logs(client: Client, args) -> int:
@@ -172,9 +221,9 @@ def cmd_logs(client: Client, args) -> int:
         return 0
     for job, steps in failures:
         log = client.text(f"/repos/{client.repo}/actions/jobs/{job['id']}/logs")
-        for step in (steps or ['']):
-            print(f"===== {job['name']} :: {step or '(whole job)'} =====")
-            for ln in select_lines(step_log(log, step), args.grep, args.tail):
+        for step in (steps or [{}]):
+            print(f"===== {job['name']} :: {step.get('name') or '(whole job)'} =====")
+            for ln in select_lines(step_log(log, step.get('started_at'), step.get('completed_at')), args.grep, args.tail):
                 print(ln)
     return 1
 
@@ -226,6 +275,10 @@ def main(argv: Optional[list[str]] = None) -> int:
     p.add_argument('--ref', default='main', help='branch or tag to build (default: main)')
     p.add_argument('--clinic', action='store_true',
                    help='clinic flavour: installer WITHOUT the validated model (artifact kept for 1 day)')
+    p = sub.add_parser('artifacts')
+    p.add_argument('--run', type=int, default=None)
+    p.add_argument('--tag', default=None)
+    p.add_argument('--download', default=None, help='folder to save the artifact zip files into')
     p = sub.add_parser('assets')
     p.add_argument('--tag', required=True)
     p.add_argument('--download', default=None, help='folder to save the installers into (they contain the model)')
@@ -233,7 +286,7 @@ def main(argv: Optional[list[str]] = None) -> int:
 
     token = ''
     scrub = lambda text, _token: text                                    # noqa: E731
-    if args.cmd != 'status':
+    if args.cmd not in ('status',) and not (args.cmd == 'artifacts' and not args.download):
         pub = _publish_module()
         token, source = pub.resolve_token()
         scrub = pub.scrub
@@ -244,7 +297,8 @@ def main(argv: Optional[list[str]] = None) -> int:
         print(f'sign-in: {source}', file=sys.stderr)
     client = Client(args.repo, token)
     try:
-        return {'status': cmd_status, 'logs': cmd_logs, 'dispatch': cmd_dispatch, 'assets': cmd_assets}[args.cmd](client, args)
+        return {'status': cmd_status, 'logs': cmd_logs, 'dispatch': cmd_dispatch, 'assets': cmd_assets,
+                'artifacts': cmd_artifacts}[args.cmd](client, args)
     except urllib.error.HTTPError as e:
         print(scrub(f'GitHub answered HTTP {e.code} for {e.url}: {e.reason}', token), file=sys.stderr)
         return 4

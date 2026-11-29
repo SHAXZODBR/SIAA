@@ -20,6 +20,7 @@
          - signature invalid
          - machine fingerprint doesn't match this hardware
          - expiry has passed
+         - the PC date is earlier than the licence issue date (clock set back)
          - customer name was tampered with
     4. The fingerprint mixes MAC addresses, CPU model, hostname, and
        (on Linux/Mac) /etc/machine-id, so moving the install to another
@@ -275,15 +276,40 @@ def sign_license(license_obj: License, private_key_pem: bytes) -> str:
     return base64.b64encode(json.dumps(bundle).encode()).decode()
 
 
-def verify_license(license_data: str, current_machine_id: Optional[str] = None) -> LicenseValidation:
+# A licence cannot be in use before the day it was issued; one day of slack for time zones.
+ISSUE_DATE_TOLERANCE_DAYS = 1
+# The PC clock may lag the newest recorded activity by this much before it is called "set back".
+ACTIVITY_TOLERANCE_DAYS = 2
+
+
+def clock_behind_activity(latest_activity: Optional[str], today: Optional[datetime.date] = None,
+                          tolerance_days: int = ACTIVITY_TOLERANCE_DAYS) -> bool:
+    """True when the system date is earlier than the newest activity this install has recorded
+    (an ISO timestamp, e.g. the last audit-log row) by more than the tolerance.
+
+    That is what a clock set back to stretch a licence looks like, and also what a wrong date
+    typed by hand looks like, so the caller reports it and does not lock anyone out."""
+    if not latest_activity:
+        return False
+    try:
+        seen = datetime.date.fromisoformat(str(latest_activity)[:10])
+    except ValueError:
+        return False
+    return ((today or datetime.date.today()) - seen).days < -tolerance_days
+
+
+def verify_license(license_data: str, current_machine_id: Optional[str] = None,
+                   today: Optional[datetime.date] = None) -> LicenseValidation:
     """Verify a license string against the embedded vendor public key.
 
     Checks:
       1. Signature is valid (proves the file was signed by us).
       2. Machine ID matches this hardware.
-      3. Expiry hasn't passed.
+      3. The system date is not earlier than the day the licence was issued.
+      4. Expiry hasn't passed.
 
     Returns LicenseValidation with `valid=True` only if every check passes.
+    `today` is for tests; production uses the system date.
     """
     if not _CRYPTO_AVAILABLE:
         return LicenseValidation(False, 'cryptography library not installed')
@@ -326,10 +352,26 @@ def verify_license(license_data: str, current_machine_id: Optional[str] = None) 
             license=license_obj,
         )
 
+    today = today or datetime.date.today()
+
+    # Clock check. The issue date is signed by the vendor, so a system date before it means the
+    # PC clock is wrong (a flat CMOS battery resets it to an old year) or was set back to stretch
+    # the licence. Either way every report would carry a wrong date: refuse until it is corrected.
+    try:
+        issued = datetime.date.fromisoformat(str(license_obj.issued_at)[:10])
+    except ValueError:
+        issued = None                       # a licence without a readable issue date is not refused for it
+    if issued is not None and (today - issued).days < -ISSUE_DATE_TOLERANCE_DAYS:
+        return LicenseValidation(
+            False,
+            f'system date {today.isoformat()} is earlier than the licence issue date '
+            f'{issued.isoformat()} — correct the date and time of this PC',
+            license=license_obj,
+        )
+
     # Expiry check
     try:
         expiry = datetime.date.fromisoformat(license_obj.expires_at)
-        today = datetime.date.today()
         days_remaining = (expiry - today).days
         if days_remaining < 0:
             return LicenseValidation(

@@ -13,8 +13,9 @@ import { useAppStore } from '../store/appStore';
 import type {
   AIResult, Study, Finding, FindingStatus, ModelIdentity, OverallAssessment,
   HealthStatus, SignedReport, User, Lang, LicenseStatus, AvailableModel,
-  AiSettings, ModelImportResult,
+  AiSettings, ModelImportResult, PilotCheck, PilotFindingClass, PilotReading, PilotSummary,
 } from '../types';
+import { parsePilotCheck, parsePilotSummary, defaultPilotLogName, looksLikePilotCsv } from './pilotCheck';
 import type { I18nKey } from '../i18n/en';
 import {
   parseAiSettings, parseModelImportResult, extractReasonCode, classifyModelImportFailure,
@@ -887,4 +888,61 @@ export async function downloadDiagnostics(): Promise<DiagnosticsDownload> {
   if (!looksLikeZip(bytes)) throw new InvalidPayloadError('diagnostics response is not a zip archive');
   const header = (res.headers?.['content-disposition'] as string | undefined) ?? null;
   return { bytes, filename: filenameFromContentDisposition(header, defaultDiagnosticsName()) };
+}
+
+// ----- Pilot check: the radiologist's own reading of a study ------------------
+
+/**
+ * GET /study/{id}/pilot_check → the saved reading, or null when there is none.
+ * Throws when the study is unknown to the server (404) or the request fails.
+ */
+export async function getPilotCheck(studyId: string): Promise<PilotCheck | null> {
+  const res = await inferenceAPI.get(`/study/${encodeURIComponent(studyId)}/pilot_check`, { timeout: 8000 });
+  return parsePilotCheck(res.data?.pilot_check);
+}
+
+/**
+ * PUT /study/{id}/pilot_check (roles that may sign reports). The server takes
+ * the AI flag, the model fingerprint and the age band from its own record;
+ * only the three answers are sent. Saving again replaces the reading.
+ */
+export async function savePilotCheck(
+  studyId: string,
+  reading: PilotReading,
+  findingClass: PilotFindingClass | null = null,
+  priorityFinding: boolean | null = null,
+): Promise<PilotCheck> {
+  const res = await inferenceAPI.put(
+    `/study/${encodeURIComponent(studyId)}/pilot_check`,
+    { reading, finding_class: findingClass, priority_finding: priorityFinding },
+    { timeout: 8000 },
+  );
+  const parsed = parsePilotCheck(res.data?.pilot_check);
+  if (!parsed) throw new InvalidPayloadError('unexpected pilot_check response');
+  return parsed;
+}
+
+/** GET /pilot/summary → counts and rates for the model that is loaded now. */
+export async function getPilotSummary(): Promise<PilotSummary> {
+  const res = await inferenceAPI.get('/pilot/summary', { timeout: 15000 });
+  const parsed = parsePilotSummary(res.data);
+  if (!parsed) throw new InvalidPayloadError('unexpected /pilot/summary response');
+  return parsed;
+}
+
+export interface PilotLogDownload {
+  bytes: Uint8Array;
+  filename: string;
+}
+
+/**
+ * GET /pilot/export.csv (admin JWT) → the pilot log as bytes. The server
+ * writes study numbers of its own, readings and times: no patient identifiers.
+ * Throws when the request fails or the body is not that table.
+ */
+export async function downloadPilotLog(): Promise<PilotLogDownload> {
+  const res = await inferenceAPI.get('/pilot/export.csv', { responseType: 'arraybuffer', timeout: 60000 });
+  const bytes = new Uint8Array(res.data as ArrayBuffer);
+  if (!looksLikePilotCsv(bytes)) throw new InvalidPayloadError('pilot log response is not the expected table');
+  return { bytes, filename: defaultPilotLogName() };
 }

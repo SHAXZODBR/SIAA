@@ -556,6 +556,17 @@ deliver → import → verify, the ledger, renewals, a new model release for exi
 side is §5.3–§5.4 of `admin_install_guide_en.md`. After every model release, re-provision the bundle
 for each clinic in `data/licenses/ledger.csv`.
 
+From the build Mac, without the `gh` tool: `python packaging/ci_status.py dispatch --clinic` starts that
+build on `main`, `python packaging/ci_status.py status` shows the newest run with the reason of a failed
+job, and `python packaging/ci_status.py artifacts --download <folder outside the repository>` fetches the
+installers (the artifacts expire after one day). The tool reads the github.com sign-in that `git push`
+uses and never prints it. This build needs no `MODEL_BUNDLE_TOKEN`: the model is not in it.
+
+Every build, on GitHub and on a Windows laptop, installs the exact library versions of
+`requirements-win.txt` (`packaging/make_constraints.py`). `tests/test_runtime_pins.py` fails on the build
+Mac as soon as its own environment differs from that list: move a pin only after the application was
+verified with the new version, and never tag from an environment that fails this test.
+
 ## 9. Resume, status and troubleshooting
 
 - `/Users/shakhzodbtr/venv/bin/python scripts/release_pipeline.py status --batch <batch>` — table of stages (pending / running / done / archived / failed) with log paths, guard verdicts and the gate verdict; the tag comes from `data/release/LATEST`.

@@ -126,6 +126,18 @@ At the bottom: the display name, a 12-character fingerprint (SHA-256) and the st
 
 The brain panel does **not** draw lesion heat-maps or locations; the viewer shows the analysed slice only.
 
+### 6.6 Your reading (pilot check)
+
+Below the findings is a small card, **Your reading (pilot check)**. It is how the clinic measures the AI during a pilot (see the pilot evaluation protocol): the card asks for *your* conclusion, and the application compares it with the AI flag by itself.
+
+Answer **after you have finished your own report**, not before:
+
+- **No relevant finding**: one click and you are done.
+- **Relevant finding**: then choose what your report describes (tumour or mass, infarct, haemorrhage, demyelination, atrophy, chronic vascular change, other) and answer **Should this study have been read first?** Answer *Yes* for a finding that needed a prompt read, *No* for chronic, age-typical change.
+- **Not applicable**: the study is outside the pilot (for example a child, a post-operative brain, an inconclusive study).
+
+Every click is saved at once and can be changed later; the last answer counts. The card is shown to radiologists and administrators only. Your answer does not change the AI result, the report or the PDF, and it is never sent outside the clinic. *Preferences → Pilot* shows how many studies have an answer so far.
+
 ---
 
 ## 7. The Report tab

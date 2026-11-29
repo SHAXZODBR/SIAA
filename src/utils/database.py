@@ -825,6 +825,13 @@ class SentinelDB:
             "first_broken": first_broken,
         }
 
+    def latest_audit_timestamp(self) -> Optional[str]:
+        """ISO timestamp of the newest audit row (None for an empty log): the latest moment this
+        install is known to have been in use. Read by the licence clock check."""
+        with self._connect() as conn:
+            row = conn.execute("SELECT MAX(timestamp) FROM audit_log").fetchone()
+        return str(row[0]) if row and row[0] else None
+
     def get_audit_log(self, limit: int = 500) -> list:
         """Return recent audit entries (admin view / compliance export)."""
         with self._connect() as conn:
