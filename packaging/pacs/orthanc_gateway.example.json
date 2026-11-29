@@ -1,0 +1,26 @@
+{
+  "Name": "SENTINEL-GATEWAY",
+  "StorageDirectory": "C:\\Orthanc\\Storage",
+  "IndexDirectory": "C:\\Orthanc\\Index",
+  "MaximumStorageSize": 50000,
+  "HttpPort": 8042,
+  "RemoteAccessAllowed": false,
+  "AuthenticationEnabled": true,
+  "RegisteredUsers": {
+    "sentinel": "CHANGE-ME-to-a-long-random-password"
+  },
+  "DicomAet": "SENTINEL",
+  "DicomPort": 4242,
+  "DicomAlwaysAllowStore": false,
+  "DicomCheckCalledAet": true,
+  "DicomCheckModalityHost": true,
+  "DicomModalities": {
+    "CLINICPACS": ["CLINIC_ARCHIVE_AET", "192.168.0.10", 104]
+  },
+  "StableAge": 60,
+  "OverwriteInstances": false,
+  "LuaScripts": [
+    "C:\\Orthanc\\forward_reports.lua"
+  ],
+  "Plugins": []
+}

@@ -3,6 +3,7 @@
 
     python packaging/ci_status.py status                 # newest run: jobs, steps and error notes
     python packaging/ci_status.py status --tag v1.1.0    # the run of one tag
+    python packaging/ci_status.py watch                  # follow the newest run until it ends (signed in)
     python packaging/ci_status.py logs                   # failed steps of the newest run: log tail
     python packaging/ci_status.py logs --run 123 --grep "FAILED|Error" --tail 80
     python packaging/ci_status.py dispatch --clinic      # start the clinic-flavour build (no model inside)
@@ -11,8 +12,8 @@
     python packaging/ci_status.py assets --tag v1.1.0    # installers attached to the tag's DRAFT release
     python packaging/ci_status.py assets --tag v1.1.0 --download ~/sentinel_installers
 
-`status` uses the public API and needs no sign-in. `logs`, `dispatch`, `artifacts --download` and
-`assets` need one: the
+`status` uses the public API and needs no sign-in (GitHub allows 60 such calls an hour: add `--auth`
+to use the sign-in instead). `watch`, `logs`, `dispatch`, `artifacts --download` and `assets` need one: the
 same github.com credential `git push` uses, read from git's credential helper (macOS keychain) the
 way packaging/publish_model_bundle.py reads it. The credential is never printed, is sent to
 api.github.com only, and is dropped on the cross-host redirect GitHub answers a download with.
@@ -184,6 +185,45 @@ def cmd_status(client: Client, args) -> int:
     return 0 if run.get('conclusion') == 'success' else (2 if run.get('status') != 'completed' else 1)
 
 
+def job_lines(jobs: list[dict]) -> dict[str, str]:
+    """{job name: 'status/conclusion  step in progress'}: what `watch` compares between two polls."""
+    out = {}
+    for j in jobs:
+        step = next((s.get('name', '') for s in j.get('steps', []) if s.get('status') == 'in_progress'), '')
+        out[j.get('name', '?')] = f"{j.get('status')}/{j.get('conclusion')} {step}".strip()
+    return out
+
+
+def cmd_watch(client: Client, args) -> int:
+    """Print every change of a run until it completes. Exit 0 on success, 1 on failure."""
+    import time
+    run = pick_run(_runs(client), args.run, args.tag)
+    if not run:
+        print('no matching run')
+        return 1
+    seen: dict[str, str] = {}
+    deadline = time.time() + args.hours * 3600
+    while time.time() < deadline:
+        try:
+            current = client.json(f"/repos/{client.repo}/actions/runs/{run['id']}")
+            jobs = _jobs(client, run['id'])
+        except Exception as e:                                   # a network hiccup: wait and ask again
+            print(f"[{time.strftime('%H:%M:%S')}] poll failed: {type(e).__name__}", flush=True)
+            time.sleep(args.every)
+            continue
+        for name, line in job_lines(jobs).items():
+            if seen.get(name) != line:
+                seen[name] = line
+                print(f"[{time.strftime('%H:%M:%S')}] {name}: {line}", flush=True)
+        if current.get('status') == 'completed':
+            print(f"run {run['id']} completed: {current.get('conclusion')}", flush=True)
+            cmd_status(client, argparse.Namespace(run=run['id'], tag=None))
+            return 0 if current.get('conclusion') == 'success' else 1
+        time.sleep(args.every)
+    print('gave up waiting')
+    return 2
+
+
 def cmd_artifacts(client: Client, args) -> int:
     run = pick_run(_runs(client), args.run, args.tag)
     if not run:
@@ -264,10 +304,15 @@ def main(argv: Optional[list[str]] = None) -> int:
     ap = argparse.ArgumentParser(description=__doc__.split('\n\n')[0])
     ap.add_argument('--repo', default=DEFAULT_REPO, help='OWNER/NAME (default: %(default)s)')
     sub = ap.add_subparsers(dest='cmd', required=True)
-    for name in ('status', 'logs'):
+    for name in ('status', 'watch', 'logs'):
         p = sub.add_parser(name)
         p.add_argument('--run', type=int, default=None)
         p.add_argument('--tag', default=None)
+        if name == 'status':
+            p.add_argument('--auth', action='store_true', help='use the stored sign-in (5,000 calls an hour instead of 60)')
+        if name == 'watch':
+            p.add_argument('--every', type=int, default=90, help='seconds between two polls (default 90)')
+            p.add_argument('--hours', type=float, default=4.0, help='give up after this long (default 4)')
         if name == 'logs':
             p.add_argument('--grep', default=None, help='keep only lines matching this regular expression')
             p.add_argument('--tail', type=int, default=120, help='last N lines per failed step (0 = all)')
@@ -286,7 +331,8 @@ def main(argv: Optional[list[str]] = None) -> int:
 
     token = ''
     scrub = lambda text, _token: text                                    # noqa: E731
-    if args.cmd not in ('status',) and not (args.cmd == 'artifacts' and not args.download):
+    public = (args.cmd == 'status' and not args.auth) or (args.cmd == 'artifacts' and not args.download)
+    if not public:
         pub = _publish_module()
         token, source = pub.resolve_token()
         scrub = pub.scrub
@@ -297,8 +343,8 @@ def main(argv: Optional[list[str]] = None) -> int:
         print(f'sign-in: {source}', file=sys.stderr)
     client = Client(args.repo, token)
     try:
-        return {'status': cmd_status, 'logs': cmd_logs, 'dispatch': cmd_dispatch, 'assets': cmd_assets,
-                'artifacts': cmd_artifacts}[args.cmd](client, args)
+        return {'status': cmd_status, 'watch': cmd_watch, 'logs': cmd_logs, 'dispatch': cmd_dispatch,
+                'assets': cmd_assets, 'artifacts': cmd_artifacts}[args.cmd](client, args)
     except urllib.error.HTTPError as e:
         print(scrub(f'GitHub answered HTTP {e.code} for {e.url}: {e.reason}', token), file=sys.stderr)
         return 4

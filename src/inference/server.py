@@ -671,29 +671,8 @@ async def lifespan(app: FastAPI):
         state.data_collector = None
 
     # ===== Orthanc PACS auto-watcher =====
-    # If Orthanc is reachable on localhost, auto-pull new studies and analyze.
-    # Disabled by default — set SENTINEL_ORTHANC=1 (or pass --orthanc) to enable.
-    state.orthanc_watcher = None
-    if os.environ.get('SENTINEL_ORTHANC') == '1':
-        try:
-            from src.inference.orthanc_watcher import OrthancWatcher, auto_analyze_callback
-            orthanc_url = os.environ.get('ORTHANC_URL', 'http://localhost:8042')
-            watcher = OrthancWatcher(
-                orthanc_url=orthanc_url,
-                poll_interval=10,
-                on_new_study=auto_analyze_callback,
-            )
-            if watcher.check_connection():
-                watcher.start()
-                state.orthanc_watcher = watcher
-                logger.info(f"Orthanc watcher started — monitoring {orthanc_url}")
-            else:
-                logger.warning(
-                    f"Orthanc unreachable at {orthanc_url} — watcher not started. "
-                    f"To enable later, install Orthanc and restart server."
-                )
-        except Exception as e:
-            logger.warning(f"Orthanc watcher init failed: {e}")
+    # Disabled by default — set SENTINEL_ORTHANC=1 to enable (docs/pacs_setup_guide_en.md).
+    state.orthanc_watcher = _start_orthanc_watcher()
 
     yield
 
@@ -863,6 +842,42 @@ async def audit_log_view(limit: int = 200, admin: dict = Depends(require_admin))
     """Admin-only: recent audit entries for compliance / medical-legal review."""
     from src.inference.auth_routes import db as _db
     return {"entries": _db.get_audit_log(limit=limit)}
+
+
+def _start_orthanc_watcher(env: Optional[dict] = None):
+    """Start the archive link when SENTINEL_ORTHANC=1 and return the watcher (None when off).
+
+    The watcher is started whether or not the gateway answers at this moment: after a power
+    cut the PC may start Sentinel before the Orthanc service is up, and a wrong gateway
+    password must be visible in GET /pacs/status. The watcher's own loop retries with a
+    capped back-off and continues where it stopped. Never raises."""
+    env = os.environ if env is None else env
+    if env.get('SENTINEL_ORTHANC') != '1':
+        return None
+    if 'CHANGE-ME' in (env.get('ORTHANC_PASSWORD') or '').upper():
+        # packaging/pacs/orthanc_gateway.example.json ships a placeholder: a gateway left on it has
+        # a password everybody can read in the documentation.
+        logger.error("Archive link not started: the gateway still has the example password — set a real one "
+                     "in the gateway configuration and in ORTHANC_PASSWORD (docs/pacs_setup_guide_en.md, step 2)")
+        return None
+    try:
+        from src.inference.orthanc_watcher import OrthancWatcher, auto_analyze_callback
+        watcher = OrthancWatcher(
+            orthanc_url=(env.get('ORTHANC_URL') or '').strip() or None,       # default 127.0.0.1:8042
+            poll_interval=None if (env.get('POLL_SECONDS') or '').strip() else 10,
+            on_new_study=auto_analyze_callback,
+        )
+        reachable = watcher.check_connection()
+        watcher.start()
+        if reachable:
+            logger.info(f"Orthanc watcher started — monitoring {watcher.orthanc_url}")
+        else:
+            logger.warning(f"Orthanc watcher started, but the gateway does not answer at {watcher.orthanc_url} "
+                           f"yet — it keeps retrying (GET /pacs/status shows the reason)")
+        return watcher
+    except Exception as e:
+        logger.warning(f"Orthanc watcher init failed: {type(e).__name__}: {e}")
+        return None
 
 
 def _note_clock_behind_activity() -> bool:

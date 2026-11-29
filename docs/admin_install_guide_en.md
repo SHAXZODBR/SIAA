@@ -270,7 +270,7 @@ Set these for the server process (in a packaged build the desktop shell already 
 | `SENTINEL_OFFLINE` | `1` unless developer mode | `0` allows model downloads (developer machines only) |
 | `SENTINEL_JWT_SECRET` | generated into `jwt_secret.key` | Override the token-signing secret |
 | `SENTINEL_SKIP_WARMUP` | unset | `1` skips loading the brain models at start-up (tests); `/health` then shows them as not loaded until first use |
-| `SENTINEL_ORTHANC` / `ORTHANC_URL` | off / `http://localhost:8042` | `1` enables the optional Orthanc PACS watcher |
+| `SENTINEL_ORTHANC` / `ORTHANC_URL` | off / `http://127.0.0.1:8042` | `1` switches on the optional link to the clinic archive: studies forwarded to an Orthanc gateway on this PC are analysed by themselves and signed reports go back. All steps and the other variables: `pacs_setup_guide_en.md` |
 | `SENTINEL_ALLOW_CLOUD_LLM` | unset | `1` permits a cloud LLM backend. Keep unset in a clinic. |
 | `SENTINEL_CORS_ORIGINS` / `SENTINEL_CORS_ALLOW_ALL` | localhost + Electron origins / off | Extra browser origins; `ALLOW_ALL=1` is not for production |
 | `SENTINEL_TLS_CERT`, `SENTINEL_TLS_KEY` | unset | Serve HTTPS — required if you ever expose the server beyond localhost |

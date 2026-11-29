@@ -572,3 +572,75 @@ def test_pacs_status(client, monkeypatch):
     assert "ORTHANC_PASSWORD" not in r.text
     monkeypatch.setenv("ORTHANC_URL", "http://pacs.local:8042")
     assert client.get("/pacs/status").json()["configured"] is True
+
+
+# ─── (d) starting the link with the server ───────────────────────────────────
+
+class _FakeWatcher:
+    """Stands in for OrthancWatcher: records how the server constructed and started it."""
+    instances: list = []
+
+    def __init__(self, orthanc_url=None, poll_interval=None, on_new_study=None):
+        self.orthanc_url = orthanc_url or "http://127.0.0.1:8042"
+        self.poll_interval, self.on_new_study, self.started = poll_interval, on_new_study, False
+        _FakeWatcher.instances.append(self)
+
+    def check_connection(self) -> bool:
+        return _FakeWatcher.reachable
+
+    def start(self) -> None:
+        self.started = True
+
+
+@pytest.fixture
+def fake_watcher(monkeypatch):
+    import src.inference.orthanc_watcher as ow
+    _FakeWatcher.instances, _FakeWatcher.reachable = [], True
+    monkeypatch.setattr(ow, "OrthancWatcher", _FakeWatcher)
+    return _FakeWatcher
+
+
+def test_link_is_off_unless_switched_on(fake_watcher):
+    from src.inference.server import _start_orthanc_watcher
+    assert _start_orthanc_watcher({}) is None
+    assert _start_orthanc_watcher({"SENTINEL_ORTHANC": "0", "ORTHANC_URL": "http://127.0.0.1:8042"}) is None
+    assert fake_watcher.instances == []
+
+
+def test_link_starts_even_when_the_gateway_is_not_up_yet(fake_watcher):
+    """After a power cut the PC may start Sentinel before the Orthanc service: the watcher
+    must be running and retrying, not left off until somebody restarts the application."""
+    from src.inference.server import _start_orthanc_watcher
+    fake_watcher.reachable = False
+    w = _start_orthanc_watcher({"SENTINEL_ORTHANC": "1"})
+    assert w is not None and w.started is True
+    assert w.orthanc_url == "http://127.0.0.1:8042"            # 127.0.0.1, not "localhost"
+    assert w.poll_interval == 10
+
+
+def test_link_honours_the_documented_variables(fake_watcher):
+    from src.inference.server import _start_orthanc_watcher
+    w = _start_orthanc_watcher({"SENTINEL_ORTHANC": "1", "ORTHANC_URL": " http://10.0.0.7:8042 ", "POLL_SECONDS": "30"})
+    assert w.started and w.orthanc_url == "http://10.0.0.7:8042"
+    assert w.poll_interval is None                              # the watcher reads POLL_SECONDS itself
+
+
+def test_link_start_never_raises(monkeypatch):
+    import src.inference.orthanc_watcher as ow
+    from src.inference.server import _start_orthanc_watcher
+
+    def boom(*a, **k):
+        raise RuntimeError("synthetic failure")
+
+    monkeypatch.setattr(ow, "OrthancWatcher", boom)
+    assert _start_orthanc_watcher({"SENTINEL_ORTHANC": "1"}) is None
+
+
+def test_link_refuses_the_example_password(fake_watcher):
+    from src.inference.server import _start_orthanc_watcher
+    example = json.loads((REPO / "packaging" / "pacs" / "orthanc_gateway.example.json").read_text(encoding="utf-8"))
+    placeholder = example["RegisteredUsers"]["sentinel"]
+    assert "CHANGE-ME" in placeholder
+    assert _start_orthanc_watcher({"SENTINEL_ORTHANC": "1", "ORTHANC_USER": "sentinel",
+                                   "ORTHANC_PASSWORD": placeholder}) is None
+    assert fake_watcher.instances == []

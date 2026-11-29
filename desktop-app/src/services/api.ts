@@ -701,10 +701,18 @@ const orthancAPI = axios.create({
   timeout: 10000,
 });
 
+/**
+ * Is the archive link working? Asked of our own server (GET /pacs/status): it holds the
+ * gateway's sign-in and reports whether its watcher reaches the gateway. Asking the gateway
+ * from here would fail on every correctly secured install (it requires a sign-in the
+ * interface does not have) and would show "offline" while studies were arriving.
+ * false before sign-in, when the link is switched off, and when the gateway is down.
+ */
 export async function checkOrthancHealth(): Promise<boolean> {
+  if (!useAppStore.getState().authToken) return false;
   try {
-    const res = await orthancAPI.get('/system');
-    return res.status === 200;
+    const res = await inferenceAPI.get('/pacs/status', { timeout: 8000 });
+    return res.data?.in_process_connected === true;
   } catch {
     return false;
   }

@@ -67,10 +67,17 @@
         ]
       },
       {
+        "from": "../packaging/pacs",
+        "to": "pacs"
+      },
+      {
         "from": "../docs",
         "to": "docs",
         "filter": [
-          "*.md"
+          "*.md",
+          "!release_runbook_*.md",
+          "!vendor_provisioning_*.md",
+          "!windows_laptop_test_*.md"
         ]
       }
     ],

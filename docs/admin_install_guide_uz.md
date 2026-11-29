@@ -270,7 +270,7 @@ Server jarayoni uchun beriladi (yig‘ilgan distributivda ish stoli qobig‘i `S
 | `SENTINEL_OFFLINE` | dasturchi rejimidan tashqari `1` | `0` modellarni yuklab olishga ruxsat beradi (faqat dasturchi kompyuterlari) |
 | `SENTINEL_JWT_SECRET` | `jwt_secret.key` ga yaratiladi | Token imzolash sirini almashtirish |
 | `SENTINEL_SKIP_WARMUP` | berilmagan | `1` ishga tushirishda bosh miya modellarini yuklashni o‘tkazib yuboradi (testlar); `/health` ularni birinchi foydalanishgacha yuklanmagan deb ko‘rsatadi |
-| `SENTINEL_ORTHANC` / `ORTHANC_URL` | o‘chiq / `http://localhost:8042` | `1` ixtiyoriy Orthanc PACS kuzatuvchisini yoqadi |
+| `SENTINEL_ORTHANC` / `ORTHANC_URL` | o‘chiq / `http://127.0.0.1:8042` | `1` klinika arxivi bilan ixtiyoriy aloqani yoqadi: shu kompyuterdagi Orthanc shlyuziga yuborilgan tekshiruvlar o‘zi tahlil qilinadi, imzolangan hisobotlar esa arxivga qaytadi. Barcha qadamlar va boshqa o‘zgaruvchilar: `pacs_setup_guide_ru.md` (rus tilida) yoki `pacs_setup_guide_en.md` |
 | `SENTINEL_ALLOW_CLOUD_LLM` | berilmagan | `1` bulutli LLM backend ga ruxsat beradi. Klinikada bermang. |
 | `SENTINEL_CORS_ORIGINS` / `SENTINEL_CORS_ALLOW_ALL` | localhost + Electron manbalari / o‘chiq | Qo‘shimcha brauzer manbalari; `ALLOW_ALL=1` ishlab chiqarish uchun emas |
 | `SENTINEL_TLS_CERT`, `SENTINEL_TLS_KEY` | berilmagan | HTTPS orqali xizmat ko‘rsatish — server qachondir localhost dan tashqariga ochilsa, majburiy |

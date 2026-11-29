@@ -113,3 +113,38 @@ def test_status_needs_no_sign_in(monkeypatch, capsys):
         {"workflow_runs": RUNS} if path.endswith("runs?per_page=30") else {"jobs": []}))
     assert ci.main(["status"]) in (1, 2)
     assert "run 30" in capsys.readouterr().out
+
+
+def test_job_lines_show_the_step_in_progress():
+    jobs = [{"name": "tests", "status": "completed", "conclusion": "success", "steps": []},
+            {"name": "windows", "status": "in_progress", "conclusion": None,
+             "steps": [{"name": "Freeze backend", "status": "completed"}, {"name": "Smoke-test", "status": "in_progress"}]}]
+    assert ci.job_lines(jobs) == {"tests": "completed/success", "windows": "in_progress/None Smoke-test"}
+
+
+def test_watch_prints_changes_once_and_ends_with_the_runs_conclusion(monkeypatch, capsys):
+    polls = iter([
+        ("in_progress", None, [{"name": "tests", "status": "in_progress", "conclusion": None, "steps": []}]),
+        ("in_progress", None, [{"name": "tests", "status": "in_progress", "conclusion": None, "steps": []}]),
+        ("completed", "failure", [{"id": 7, "name": "tests", "status": "completed", "conclusion": "failure", "steps": []}]),
+    ])
+    state = {}
+
+    def fake_json(self, path, method="GET", body=None):
+        if path.endswith("runs?per_page=30"):
+            return {"workflow_runs": RUNS}
+        if "/check-runs/" in path:
+            return [{"annotation_level": "failure", "title": "Unit tests", "message": "2 failed"}]
+        if path.endswith("/actions/runs/30"):
+            state["poll"] = next(polls, state.get("poll"))
+            return {"status": state["poll"][0], "conclusion": state["poll"][1]}
+        return {"jobs": state["poll"][2]}
+
+    monkeypatch.setattr(ci.Client, "json", fake_json)
+    monkeypatch.setattr("time.sleep", lambda s: None)
+    client = ci.Client("OWNER/NAME", token="t")
+    import argparse
+    assert ci.cmd_watch(client, argparse.Namespace(run=None, tag=None, every=1, hours=1.0)) == 1
+    out = capsys.readouterr().out
+    assert out.count("tests: in_progress/None") == 1            # an unchanged poll prints nothing
+    assert "run 30 completed: failure" in out and "failure: Unit tests: 2 failed" in out
