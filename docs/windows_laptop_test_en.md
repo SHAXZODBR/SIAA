@@ -19,6 +19,20 @@ The Russian version is `windows_laptop_test_ru.md`. Print this page; tick the bo
 
 The build script checks all of this itself and prints the exact install command when something is missing.
 
+## 0a. Shorter path: the installer built on GitHub (no build on the laptop)
+
+This is the path a clinic takes on installation day, so doing it once on your laptop rehearses that day. You need none of the build tools of §0: only the laptop and a USB stick.
+
+1. ☐ Get the installer `Sentinel Medical AI Setup 1.1.0.exe` of the **clinic flavour** (no model inside): on GitHub open *Actions → Build installers →* the newest green run *→ Artifacts →* `sentinel-windows-x64-NO-VALIDATED-MODEL` and unpack the zip. The artifact is kept for **one day**; on the build Mac `packaging/ci_status.py artifacts --download <folder>` saves a copy.
+2. ☐ Install it as in §2 and start it. Do §4 (first login, password change) and §5 (wizard). The red banner *the validated model failed to load* is **expected** at this point: this installer carries no model.
+3. ☐ *Preferences → License* shows the **machine fingerprint** (64 characters). Copy it as text and send it to the developer.
+4. ☐ The developer runs `packaging/provision_clinic.py` with that fingerprint (vendor provisioning guide, §4) and gives you a folder with `license.dat` and one `.zip`. Copy the folder to the laptop.
+5. ☐ *Preferences → License → Import license.dat* → restart the application → the page shows *Licensed*.
+6. ☐ *Preferences → AI models → Import model bundle* → choose the `.zip`. A notice shows the model identity; the red banner disappears; `http://127.0.0.1:8000/health` shows `"status": "ok"`.
+7. ☐ Continue with §3 (go offline) and §6 to §9 below. Skip §1: nothing is built on the laptop.
+
+If step 6 answers *This bundle does not match this computer’s licence key*, either the licence of step 5 is not the one from the same folder, or the fingerprint sent in step 3 was not this laptop's: repeat steps 3 to 6.
+
 ## 1. Build (internet ON, ~45–90 min)
 
 1. ☐ Copy the whole kit to the laptop as **`C:\SIAA`** → the file `C:\SIAA\sentinel\packaging\build_windows.ps1` must exist.
