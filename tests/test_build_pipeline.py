@@ -485,7 +485,11 @@ def test_tests_job_runs_the_suite_and_gates_both_installer_jobs():
     runs = [str(s.get("run", "")) for s in steps]
     install = next(r for r in runs if "pip install" in r)
     assert '"torch==$TORCH_VERSION" "torchvision==$TORCHVISION_VERSION" --index-url "$TORCH_INDEX_URL"' in install
-    assert "-r requirements.txt -r requirements-dev.txt --extra-index-url \"$TORCH_INDEX_URL\"" in install
+    # under the exact pins of requirements-win.txt (tests/test_runtime_pins.py)
+    assert '"$PY" packaging/make_constraints.py --out constraints-ci.txt' in install
+    assert ("-r requirements.txt -r requirements-dev.txt -c constraints-ci.txt "
+            "--extra-index-url \"$TORCH_INDEX_URL\"") in install
+    assert "requirements-win.txt" in setup["with"]["cache-dependency-path"]
     assert 'expected $TORCH_VERSION' in install and "set -euo pipefail" in install
     assert '"$PYTHON" -m pytest -q -m "not slow"' in runs
     assert '"$PYTHON" -m pytest -q docs/test_docs_consistency.py docs/sales/test_sales_docs.py' in runs

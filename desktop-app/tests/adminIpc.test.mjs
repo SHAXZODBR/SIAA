@@ -1,6 +1,6 @@
 /**
  * Unit tests for electron/adminIpc.js — the file operations behind the
- * 'model-bundle:import' and 'diagnostics:save' IPC channels. Uses throw-away
+ * 'model-bundle:import', 'diagnostics:save' and 'pilot-log:save' IPC channels. Uses throw-away
  * temp folders with synthetic bytes only (no model, no patient data).
  *
  * Run: cd desktop-app && npm test
@@ -175,6 +175,37 @@ test('writeDiagnostics reports write_failed / invalid_target without throwing', 
   assert.equal((await ipc.writeDiagnostics('relative.zip', ZIP)).error, 'invalid_target');
   assert.equal((await ipc.writeDiagnostics(path.join(root, 'x.zip'), Buffer.from('nope'))).error, 'not_a_zip');
   const res = await ipc.writeDiagnostics(path.join(root, 'no-such-dir', 'x.zip'), ZIP);
+  assert.equal(res.ok, false);
+  assert.equal(res.error, 'write_failed');
+  assert.deepEqual(await leftovers(root), []);
+});
+
+const CSV = Buffer.from('\ufeffstudy_id,date,reading\r\n9000001,2031-01-05,normal\r\n', 'utf8');
+
+test('validatePilotLogPayload accepts CSV text and refuses anything else', () => {
+  assert.equal(ipc.validatePilotLogPayload(new Uint8Array(CSV)).ok, true);
+  assert.equal(ipc.validatePilotLogPayload('study_id').error, 'invalid_payload');
+  assert.equal(ipc.validatePilotLogPayload(new Uint8Array(0)).error, 'empty_payload');
+  // a zero byte means "not text": this channel must not write an arbitrary binary
+  assert.equal(ipc.validatePilotLogPayload(ZIP.subarray(0, 4)).ok, true);
+  assert.equal(ipc.validatePilotLogPayload(Buffer.from([0x4d, 0x5a, 0x00, 0x03])).error, 'invalid_payload');
+});
+
+test('writePilotLog writes the bytes and appends .csv when missing', async (t) => {
+  const root = await tmpdir(t);
+  const res = await ipc.writePilotLog(path.join(root, 'pilot'), new Uint8Array(CSV));
+  assert.equal(res.ok, true);
+  assert.equal(res.path, path.join(root, 'pilot.csv'));
+  assert.deepEqual(await fs.readFile(res.path), CSV);
+  const res2 = await ipc.writePilotLog(path.join(root, 'sentinel-pilot-log-20311109-1200.CSV'), CSV);
+  assert.equal(res2.path, path.join(root, 'sentinel-pilot-log-20311109-1200.CSV'));
+  assert.deepEqual(await leftovers(root), []);
+});
+
+test('writePilotLog reports write_failed / invalid_target without throwing', async (t) => {
+  const root = await tmpdir(t);
+  assert.equal((await ipc.writePilotLog('relative.csv', CSV)).error, 'invalid_target');
+  const res = await ipc.writePilotLog(path.join(root, 'no-such-dir', 'x.csv'), CSV);
   assert.equal(res.ok, false);
   assert.equal(res.error, 'write_failed');
   assert.deepEqual(await leftovers(root), []);

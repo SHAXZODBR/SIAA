@@ -8,6 +8,8 @@
  *                          POST /models/import accepts the path.
  *   'diagnostics:save'     writeDiagnostics()  — write the GET /diagnostics zip
  *                          to the path chosen in the save dialog.
+ *   'pilot-log:save'       writePilotLog()     — write the GET /pilot/export.csv
+ *                          text to the path chosen in the save dialog.
  *
  * Kept free of `require('electron')` so `npm test` (node --test) can exercise
  * it directly. Every function resolves to {ok:true, ...} or
@@ -26,6 +28,8 @@ const fsp = require('fs/promises');
 const MAX_BUNDLE_BYTES = 8 * 1024 * 1024 * 1024;
 /** Upper bound for a diagnostics zip (log tails are capped at 2 MB each server-side). */
 const MAX_DIAGNOSTICS_BYTES = 512 * 1024 * 1024;
+/** Upper bound for the pilot log (one short CSV line per checked study). */
+const MAX_PILOT_LOG_BYTES = 32 * 1024 * 1024;
 const INBOX_DIR = 'model_inbox';
 
 function fail(error, detail) {
@@ -160,14 +164,53 @@ async function writeDiagnostics(targetPath, bytes, { fs = fsp } = {}) {
   return { ok: true, path: target, bytes: v.buffer.length };
 }
 
+/**
+ * Checks a pilot-log payload (CSV text as bytes) before the save dialog is shown.
+ * A zero byte means it is not text: refused, so this channel cannot be used to
+ * drop an arbitrary binary on disk. Resolves {ok:true, buffer} or a failure.
+ */
+function validatePilotLogPayload(bytes) {
+  const buf = toBuffer(bytes);
+  if (!buf) return fail('invalid_payload', typeof bytes);
+  if (buf.length === 0) return fail('empty_payload');
+  if (buf.length > MAX_PILOT_LOG_BYTES) return fail('too_large', `${buf.length} bytes`);
+  if (buf.includes(0)) return fail('invalid_payload', 'not text');
+  return { ok: true, buffer: buf };
+}
+
+/**
+ * Writes the pilot log to `targetPath` (from the save dialog; `.csv` appended
+ * when the user typed no extension). Resolves {ok:true, path, bytes}.
+ */
+async function writePilotLog(targetPath, bytes, { fs = fsp } = {}) {
+  const v = validatePilotLogPayload(bytes);
+  if (!v.ok) return v;
+  if (typeof targetPath !== 'string' || !targetPath || !path.isAbsolute(targetPath)) {
+    return fail('invalid_target', `not an absolute path: ${targetPath}`);
+  }
+  const target = path.extname(targetPath).toLowerCase() === '.csv' ? targetPath : `${targetPath}.csv`;
+  const tmp = tempSibling(target);
+  try {
+    await fs.writeFile(tmp, v.buffer);
+    await fs.rename(tmp, target);
+  } catch (e) {
+    await fs.unlink(tmp).catch(() => {});
+    return fail('write_failed', e && e.message);
+  }
+  return { ok: true, path: target, bytes: v.buffer.length };
+}
+
 module.exports = {
   INBOX_DIR,
   MAX_BUNDLE_BYTES,
   MAX_DIAGNOSTICS_BYTES,
+  MAX_PILOT_LOG_BYTES,
   safeFileName,
   isZipMagic,
   toBuffer,
   stageModelBundle,
   validateDiagnosticsPayload,
   writeDiagnostics,
+  validatePilotLogPayload,
+  writePilotLog,
 };

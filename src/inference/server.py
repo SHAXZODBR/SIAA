@@ -12,6 +12,11 @@ Clinic-operations endpoints (v1.1.0, docs/dev/finish_line_contract.md):
   POST /models/import    admin: install a per-clinic encrypted model bundle
                          from DATA_DIR/model_inbox/ (verify → test-decrypt →
                          swap → reload, rollback on any failure, audit-logged)
+
+Pilot check (the radiologist's own one-click reading, src/inference/pilot_log.py):
+  GET/PUT /study/{id}/pilot_check   normal | abnormal | na, finding class, priority
+  GET  /pilot/summary               counts, sensitivity/specificity for the loaded model
+  GET  /pilot/export.csv            admin: the log without patient identifiers
 """
 
 import io
@@ -3591,7 +3596,8 @@ def get_study_detail(
         reports.append(r)
 
     _audit(user, 'view_study', 'study', study_id, request=request)
-    return {'study': _study_out(study), 'ai_result': ai_result, 'reports': reports}
+    return {'study': _study_out(study), 'ai_result': ai_result, 'reports': reports,
+            'pilot_check': _pilot_check_out(db.get_pilot_check(study_id))}
 
 
 @app.get("/studies")
@@ -3608,6 +3614,119 @@ def list_studies(limit: int = 100, user: dict = Depends(clinical_auth("view"))):
         row['has_preview'] = _preview_exists(row.pop('preview_path', None))
         out.append(row)
     return out
+
+
+# ==================== Pilot check (the radiologist's own reading) ====================
+# Protocol sections 5 to 7 (docs/pilot_evaluation_protocol_en.md): one click per analysed
+# study, kept beside the AI flag, so the pilot's numbers and its log come out of the
+# application instead of a hand-kept spreadsheet. Logic: src/inference/pilot_log.py.
+
+class PilotCheckRequest(BaseModel):
+    """PUT /study/{study_id}/pilot_check."""
+    reading: str                                # normal | abnormal | na
+    finding_class: Optional[str] = None         # only kept for an abnormal reading
+    priority_finding: Optional[StrictBool] = None
+
+
+def _pilot_check_out(row: Optional[dict]) -> Optional[dict]:
+    """DB row -> API shape (booleans, derived agree/disagree). Ids and labels only."""
+    if not row:
+        return None
+    from src.inference import pilot_log
+    as_bool = lambda v: None if v is None else bool(v)                  # noqa: E731
+    flag = as_bool(row.get('ai_flag'))
+    return {
+        'study_id': row.get('study_id'),
+        'reading': row.get('reading'),
+        'finding_class': row.get('finding_class'),
+        'priority_finding': as_bool(row.get('priority_finding')),
+        'decision': pilot_log.decision(row.get('reading'), flag),
+        'ai_flag': flag,
+        'ai_score': row.get('ai_score'),
+        'model_fingerprint': row.get('model_fingerprint'),
+        'age_band': row.get('age_band'),
+        'user_id': row.get('user_id'),
+        'created_at': row.get('created_at'),
+        'updated_at': row.get('updated_at'),
+    }
+
+
+@app.get("/study/{study_id}/pilot_check")
+def get_pilot_check(study_id: str, user: dict = Depends(clinical_auth("view"))):
+    """The saved check of one study, or null. Read by the panel on every study switch,
+    so it is deliberately not audit-logged (GET /study/{id} is)."""
+    from src.inference.auth_routes import db
+
+    if db.get_study(study_id) is None:
+        raise HTTPException(status_code=404, detail="Study not found")
+    return {'pilot_check': _pilot_check_out(db.get_pilot_check(study_id))}
+
+
+@app.put("/study/{study_id}/pilot_check")
+def put_pilot_check(
+    study_id: str,
+    req: PilotCheckRequest,
+    request: Request,
+    user: dict = Depends(clinical_auth("sign_report")),
+):
+    """Save the radiologist's own reading of a study (roles that may sign reports).
+
+    The flag and score of the validated detector, the model fingerprint and the age band
+    are taken from the server's own record at this moment; the client sends only the
+    reading, the finding class and the priority answer. One check per study: saving again
+    replaces it, and every save is audit-logged."""
+    from src.inference.auth_routes import db
+    from src.inference import pilot_log
+
+    try:
+        fields = pilot_log.clean_check(req.reading, req.finding_class, req.priority_finding)
+    except ValueError as e:
+        raise HTTPException(status_code=400, detail=str(e))
+    study = db.get_study(study_id)
+    if study is None:
+        raise HTTPException(status_code=404, detail="Study not found")
+    snap = pilot_log.ai_snapshot(study, db.get_ai_result(study_id))
+    row = db.save_pilot_check(
+        study_id,
+        **fields, **snap,
+        age_band=pilot_log.age_band(study.get('patient_age'), study.get('patient_birth_date'),
+                                    study.get('study_date')),
+        app_version=APP_VERSION,
+        user_id=user.get('sub'),
+    )
+    out = _pilot_check_out(row)
+    _audit(user, 'pilot_check', 'study', study_id,
+           details=(f"reading={out['reading']}; class={out['finding_class'] or ''}; "
+                    f"priority={out['priority_finding']}; ai_flag={out['ai_flag']}; "
+                    f"decision={out['decision']}; model={out['model_fingerprint'] or ''}"),
+           request=request)
+    return {'pilot_check': out}
+
+
+@app.get("/pilot/summary")
+def pilot_summary(user: dict = Depends(clinical_auth("view"))):
+    """Counts and rates of the pilot so far, for the model that is loaded now
+    (protocol section 7.1). Numbers only."""
+    from src.inference.auth_routes import db
+    from src.inference import pilot_log
+
+    return pilot_log.summarize(db.list_pilot_checks(), _cached_identity('brain_triage'))
+
+
+@app.get("/pilot/export.csv")
+def pilot_export(request: Request, admin: dict = Depends(require_admin)):
+    """Admin: the pilot log as CSV. Study IDs of this server, labels and times only:
+    no patient name, patient ID, birth date, accession number or study UID. Audit-logged."""
+    from src.inference.auth_routes import db
+    from src.inference import pilot_log
+
+    rows = db.list_pilot_checks()
+    text = pilot_log.to_csv(rows)
+    filename = f"sentinel-pilot-log-{datetime.now().strftime('%Y%m%d-%H%M')}.csv"
+    _audit(admin, 'export_pilot_log', 'system', 'pilot_log', details=f"rows={len(rows)}", request=request)
+    # UTF-8 with a byte-order mark so that Excel opens it without an import dialog.
+    return Response(content=('﻿' + text).encode('utf-8'), media_type='text/csv; charset=utf-8',
+                    headers={'Content-Disposition': f'attachment; filename={filename}'})
 
 
 # ==================== PACS integration (Orthanc) ====================

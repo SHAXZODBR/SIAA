@@ -23,7 +23,8 @@ contextBridge.exposeInMainWorld('electronAPI', {
   setLanguage: (lang) => ipcRenderer.send('set-language', lang),
   readFileBase64: (filePath) => ipcRenderer.invoke('read-file-base64', filePath),
 
-  // Administration (Preferences): both resolve {ok, path} / {ok:false, canceled|error}
+  // Administration (Preferences): all resolve {ok, path} / {ok:false, canceled|error}
   importModelBundle: (opts) => ipcRenderer.invoke('model-bundle:import', opts || {}),
   saveDiagnostics: (bytes, suggestedName) => ipcRenderer.invoke('diagnostics:save', { bytes, suggestedName }),
+  savePilotLog: (bytes, suggestedName) => ipcRenderer.invoke('pilot-log:save', { bytes, suggestedName }),
 });

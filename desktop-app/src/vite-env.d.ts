@@ -37,6 +37,8 @@ interface ElectronAPI {
   importModelBundle?: (opts?: { dataDirHint?: string | null }) => Promise<ShellFileResult>;
   /** Admin: save-dialog for the diagnostics zip; writes it and reveals it in the file manager. Never rejects. */
   saveDiagnostics?: (bytes: Uint8Array, suggestedName: string) => Promise<ShellFileResult>;
+  /** Admin: save-dialog for the pilot log (CSV text as bytes); writes it and reveals it. Never rejects. */
+  savePilotLog?: (bytes: Uint8Array, suggestedName: string) => Promise<ShellFileResult>;
 }
 
 /**

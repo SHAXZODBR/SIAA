@@ -68,6 +68,9 @@
 # ~1.3 GB instead of ~4 GB). torch / torchvision are pinned below to the versions the macOS
 # bundle was verified with; bump both together. Python 3.11 is the CI interpreter (the
 # developer Mac runs 3.14 — the spec is version-agnostic).
+# Every other runtime package is installed at the exact version of requirements-win.txt, through
+# the constraints file packaging/make_constraints.py writes (requirements.txt alone holds lower
+# bounds only: a build would otherwise pick up whatever is newest that day).
 name: Build installers
 
 on:
@@ -95,6 +98,10 @@ env:
   TORCH_VERSION: '2.11.0'
   TORCHVISION_VERSION: '0.26.0'
   TORCH_INDEX_URL: https://download.pytorch.org/whl/cpu
+  # The freezing tool is pinned like the runtime (packaging/build_windows.ps1 $PyInstallerPin
+  # carries the same number; tests/test_runtime_pins.py keeps the two in step).
+  PYINSTALLER_VERSION: '6.22.3'
+  PYINSTALLER_HOOKS_VERSION: '2026.7'
   # keys understood by scripts/download_all_models.py --only (registry keys + extras)
   PUBLIC_MODEL_KEYS: brain_tumor_class,chest,chest_checkpoint,generic_processors
   PIP_DISABLE_PIP_VERSION_CHECK: '1'
@@ -129,6 +136,7 @@ jobs:
           cache-dependency-path: |
             requirements.txt
             requirements-dev.txt
+            requirements-win.txt
 
       - name: Python venv + CPU torch + requirements
         run: |
@@ -137,7 +145,9 @@ jobs:
           PY="$GITHUB_WORKSPACE/.venv/bin/python"
           "$PY" -m pip install --upgrade pip wheel
           "$PY" -m pip install "torch==$TORCH_VERSION" "torchvision==$TORCHVISION_VERSION" --index-url "$TORCH_INDEX_URL"
-          "$PY" -m pip install -r requirements.txt -r requirements-dev.txt --extra-index-url "$TORCH_INDEX_URL"
+          # exact, verified versions of the runtime stack (requirements-win.txt) for every build
+          "$PY" packaging/make_constraints.py --out constraints-ci.txt
+          "$PY" -m pip install -r requirements.txt -r requirements-dev.txt -c constraints-ci.txt --extra-index-url "$TORCH_INDEX_URL"
           v="$("$PY" -c 'import torch; print(torch.__version__)')"
           case "$v" in "$TORCH_VERSION"*) ;; *) echo "torch resolved to $v, expected $TORCH_VERSION (a requirement re-pinned it; update TORCH_VERSION)"; exit 1;; esac
           echo "PYTHON=$PY" >> "$GITHUB_ENV"
@@ -190,8 +200,13 @@ jobs:
           if ($LASTEXITCODE -ne 0) { throw "pip upgrade failed" }
           & $py -m pip install "torch==$env:TORCH_VERSION" "torchvision==$env:TORCHVISION_VERSION" --index-url $env:TORCH_INDEX_URL
           if ($LASTEXITCODE -ne 0) { throw "CPU torch install failed" }
-          & $py -m pip install -r requirements.txt -r requirements-dev.txt --extra-index-url $env:TORCH_INDEX_URL
+          # exact, verified versions of the runtime stack (requirements-win.txt) for every build
+          & $py packaging\make_constraints.py --out constraints-ci.txt
+          if ($LASTEXITCODE -ne 0) { throw "make_constraints.py failed" }
+          & $py -m pip install -r requirements.txt -r requirements-dev.txt -c constraints-ci.txt --extra-index-url $env:TORCH_INDEX_URL
           if ($LASTEXITCODE -ne 0) { throw "requirements install failed" }
+          & $py -m pip install "pyinstaller==$env:PYINSTALLER_VERSION" "pyinstaller-hooks-contrib==$env:PYINSTALLER_HOOKS_VERSION" -c constraints-ci.txt
+          if ($LASTEXITCODE -ne 0) { throw "PyInstaller install failed" }
           & $py -c "import torch, torchvision; print('torch', torch.__version__, 'torchvision', torchvision.__version__, 'cuda', torch.cuda.is_available())"
           $v = (& $py -c "import torch; print(torch.__version__)") | Select-Object -Last 1
           if (-not "$v".StartsWith($env:TORCH_VERSION)) { throw "torch resolved to $v, expected $env:TORCH_VERSION (a requirement re-pinned it; update TORCH_VERSION)" }
@@ -407,7 +422,10 @@ jobs:
           PY="$GITHUB_WORKSPACE/.venv/bin/python"
           "$PY" -m pip install --upgrade pip wheel
           "$PY" -m pip install "torch==$TORCH_VERSION" "torchvision==$TORCHVISION_VERSION" --index-url "$TORCH_INDEX_URL"
-          "$PY" -m pip install -r requirements.txt -r requirements-dev.txt --extra-index-url "$TORCH_INDEX_URL"
+          # exact, verified versions of the runtime stack (requirements-win.txt) for every build
+          "$PY" packaging/make_constraints.py --out constraints-ci.txt
+          "$PY" -m pip install -r requirements.txt -r requirements-dev.txt -c constraints-ci.txt --extra-index-url "$TORCH_INDEX_URL"
+          "$PY" -m pip install "pyinstaller==$PYINSTALLER_VERSION" "pyinstaller-hooks-contrib==$PYINSTALLER_HOOKS_VERSION" -c constraints-ci.txt
           v="$("$PY" -c 'import torch; print(torch.__version__)')"
           "$PY" -c 'import torch, torchvision; print("torch", torch.__version__, "torchvision", torchvision.__version__, "cuda", torch.cuda.is_available())'
           case "$v" in "$TORCH_VERSION"*) ;; *) echo "torch resolved to $v, expected $TORCH_VERSION (a requirement re-pinned it; update TORCH_VERSION)"; exit 1;; esac

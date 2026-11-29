@@ -87,3 +87,6 @@ data/model_inbox/
 model_inbox/
 *.enc
 license.dat
+
+# written by packaging/make_constraints.py during a build
+constraints-ci.txt

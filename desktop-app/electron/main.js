@@ -48,6 +48,8 @@ const MESSAGES = {
     modelBundleFiles: 'Model bundle (.zip)',
     saveDiagnosticsTitle: 'Save diagnostics for support',
     zipFiles: 'ZIP archives',
+    savePilotLogTitle: 'Save the pilot log',
+    csvFiles: 'CSV tables',
   },
   ru: {
     ok: 'ОК',
@@ -72,6 +74,8 @@ const MESSAGES = {
     modelBundleFiles: 'Пакет модели (.zip)',
     saveDiagnosticsTitle: 'Сохранить диагностику для поддержки',
     zipFiles: 'Архивы ZIP',
+    savePilotLogTitle: 'Сохранить журнал пилота',
+    csvFiles: 'Таблицы CSV',
   },
   uz: {
     ok: 'OK',
@@ -96,6 +100,8 @@ const MESSAGES = {
     modelBundleFiles: 'Model paketi (.zip)',
     saveDiagnosticsTitle: 'Qo‘llab-quvvatlash uchun diagnostikani saqlash',
     zipFiles: 'ZIP arxivlari',
+    savePilotLogTitle: 'Pilot jurnalini saqlash',
+    csvFiles: 'CSV jadvallari',
   },
 };
 
@@ -294,8 +300,8 @@ ipcMain.handle('write-license', async (_, licenseData) => {
   }
 });
 
-// ===== Administration: model bundle import, diagnostics export =====
-// Both handlers resolve {ok:true, path} or {ok:false, canceled?|error, detail}
+// ===== Administration: model bundle import, diagnostics export, pilot log export =====
+// All handlers resolve {ok:true, path} or {ok:false, canceled?|error, detail}
 // and never throw into the renderer; reason codes come from adminIpc.js.
 
 // DATA_DIR of the backend this shell started = SENTINEL_DATA_DIR = userData.
@@ -343,6 +349,27 @@ ipcMain.handle('diagnostics:save', async (_, payload) => {
     return res.ok ? { ok: true, path: res.path, bytes: res.bytes } : res;
   } catch (e) {
     logBackend(`diagnostics:save failed: ${e}`);
+    return { ok: false, error: 'internal_error', detail: String((e && e.message) || e) };
+  }
+});
+
+ipcMain.handle('pilot-log:save', async (_, payload) => {
+  try {
+    const checked = adminIpc.validatePilotLogPayload(payload && payload.bytes);
+    if (!checked.ok) return checked;
+    const name = adminIpc.safeFileName(payload && payload.suggestedName, '.csv') || 'sentinel-pilot-log.csv';
+    const save = await dialog.showSaveDialog(mainWindow, {
+      title: msg('savePilotLogTitle'),
+      defaultPath: path.join(app.getPath('downloads'), name),
+      filters: [{ name: msg('csvFiles'), extensions: ['csv'] }],
+    });
+    if (save.canceled || !save.filePath) return { ok: false, canceled: true };
+    const res = await adminIpc.writePilotLog(save.filePath, checked.buffer);
+    logBackend(res.ok ? `pilot log saved: ${res.path} (${res.bytes} bytes)` : `pilot log save failed: ${res.error}`);
+    if (res.ok) shell.showItemInFolder(res.path);
+    return res.ok ? { ok: true, path: res.path, bytes: res.bytes } : res;
+  } catch (e) {
+    logBackend(`pilot-log:save failed: ${e}`);
     return { ok: false, error: 'internal_error', detail: String((e && e.message) || e) };
   }
 });

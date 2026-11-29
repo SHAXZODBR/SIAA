@@ -20,9 +20,12 @@ def main() -> None:
     from fastapi.testclient import TestClient
     from src.inference.server import app
 
-    study_dir = Path(os.environ.get("SENTINEL_TEST_STUDY_DIR", ""))
+    # Unset must mean "no study": Path("") is the current folder, and a virtual environment
+    # inside it carries pydicom's own sample files.
+    raw_dir = os.environ.get("SENTINEL_TEST_STUDY_DIR", "").strip()
+    study_dir = Path(raw_dir) if raw_dir else None
     parts = [("files", (p.name, p.read_bytes(), "application/dicom"))
-             for p in (sorted(study_dir.rglob("*.dcm")) if study_dir.is_dir() else [])]
+             for p in (sorted(study_dir.rglob("*.dcm")) if study_dir and study_dir.is_dir() else [])]
     dummy = [("files", ("a.dcm", b"\x00" * 16, "application/dicom"))]
     out: dict = {}
     with TestClient(app) as c:
@@ -39,6 +42,12 @@ def main() -> None:
         out["correction_no_token"] = c.post("/report/save_correction", json={
             "study_id": "x", "original_report": "a", "corrected_report": "b"}).status_code
         out["pacs_status_no_token"] = c.get("/pacs/status").status_code
+        out["pilot_no_token"] = [
+            c.get("/study/x/pilot_check").status_code,
+            c.put("/study/x/pilot_check", json={"reading": "normal"}).status_code,
+            c.get("/pilot/summary").status_code,
+            c.get("/pilot/export.csv").status_code,
+        ]
         out["report_pdf_no_token"] = c.post(
             "/report/x/pdf", files=[("pdf", ("r.pdf", b"%PDF-1.4\n", "application/pdf"))]).status_code
 
@@ -60,6 +69,8 @@ def main() -> None:
         out["me_bearer"] = c.get("/auth/me", headers=bearer).status_code
         out["studies_bearer"] = c.get("/studies", headers=bearer).status_code
         out["bogus_token"] = c.get("/studies", headers={"Authorization": "Bearer not.a.jwt"}).status_code
+        out["pilot_bearer"] = [c.get("/pilot/summary", headers=bearer).status_code,
+                               c.get("/pilot/export.csv", headers=bearer).status_code]
         out["basic_scheme"] = c.get("/studies", headers={"Authorization": "Basic abc"}).status_code
         if parts:
             r = c.post("/analyze/study", files=parts, headers=bearer)

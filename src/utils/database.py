@@ -126,6 +126,21 @@ CREATE TABLE IF NOT EXISTS audit_log (
     timestamp TIMESTAMP DEFAULT CURRENT_TIMESTAMP
 );
 
+CREATE TABLE IF NOT EXISTS pilot_checks (
+    study_id TEXT PRIMARY KEY REFERENCES studies(id),
+    reading TEXT NOT NULL CHECK(reading IN ('normal', 'abnormal', 'na')),
+    finding_class TEXT,
+    priority_finding INTEGER,
+    ai_flag INTEGER,
+    ai_score REAL,
+    model_fingerprint TEXT,
+    age_band TEXT,
+    app_version TEXT,
+    user_id TEXT,
+    created_at TIMESTAMP,
+    updated_at TIMESTAMP
+);
+
 CREATE INDEX IF NOT EXISTS idx_studies_status ON studies(ai_status);
 CREATE INDEX IF NOT EXISTS idx_studies_date ON studies(study_date);
 CREATE INDEX IF NOT EXISTS idx_ai_results_study ON ai_results(study_id);
@@ -635,6 +650,64 @@ class SentinelDB:
                 (correction_id, study_id, doctor_id, language, original_report, corrected_report),
             )
         return correction_id
+
+    # ===== Pilot checks (the radiologist's own reading, src/inference/pilot_log.py) =====
+
+    def save_pilot_check(
+        self,
+        study_id: str,
+        *,
+        reading: str,
+        finding_class: Optional[str] = None,
+        priority_finding: Optional[bool] = None,
+        ai_flag: Optional[bool] = None,
+        ai_score: Optional[float] = None,
+        model_fingerprint: Optional[str] = None,
+        age_band: Optional[str] = None,
+        app_version: Optional[str] = None,
+        user_id: Optional[str] = None,
+    ) -> dict:
+        """One check per study: a second save replaces the first (the audit log keeps
+        the history). created_at survives a change, updated_at moves.
+        Raises sqlite3.IntegrityError when the study does not exist."""
+        now = datetime.now().isoformat()
+        as_int = lambda v: None if v is None else int(bool(v))          # noqa: E731
+        with self._connect() as conn:
+            conn.execute(
+                """INSERT INTO pilot_checks (study_id, reading, finding_class, priority_finding,
+                   ai_flag, ai_score, model_fingerprint, age_band, app_version, user_id,
+                   created_at, updated_at)
+                   VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                   ON CONFLICT(study_id) DO UPDATE SET
+                     reading=excluded.reading, finding_class=excluded.finding_class,
+                     priority_finding=excluded.priority_finding, ai_flag=excluded.ai_flag,
+                     ai_score=excluded.ai_score, model_fingerprint=excluded.model_fingerprint,
+                     age_band=excluded.age_band, app_version=excluded.app_version,
+                     user_id=excluded.user_id, updated_at=excluded.updated_at""",
+                (study_id, reading, finding_class, as_int(priority_finding), as_int(ai_flag),
+                 ai_score, model_fingerprint, age_band, app_version, user_id, now, now),
+            )
+            row = conn.execute("SELECT * FROM pilot_checks WHERE study_id=?", (study_id,)).fetchone()
+        return dict(row)
+
+    def get_pilot_check(self, study_id: str) -> Optional[dict]:
+        with self._connect() as conn:
+            row = conn.execute("SELECT * FROM pilot_checks WHERE study_id=?", (study_id,)).fetchone()
+        return dict(row) if row else None
+
+    def list_pilot_checks(self) -> list[dict]:
+        """Every check, oldest first, with the few study fields the log needs: modality,
+        the time the analysis finished and the time of the first signature. No patient
+        field is selected here, so none can reach the export."""
+        with self._connect() as conn:
+            rows = conn.execute(
+                """SELECT p.*, s.modality AS modality, s.ai_analyzed_at AS ai_analyzed_at,
+                          (SELECT MIN(r.signed_at) FROM reports r
+                            WHERE r.study_id = p.study_id AND r.is_signed = 1) AS first_signed_at
+                   FROM pilot_checks p LEFT JOIN studies s ON s.id = p.study_id
+                   ORDER BY p.created_at, p.study_id"""
+            ).fetchall()
+        return [dict(r) for r in rows]
 
     # ===== Users =====
 

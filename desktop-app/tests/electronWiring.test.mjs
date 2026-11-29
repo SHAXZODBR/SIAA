@@ -26,17 +26,18 @@ test('backend env encrypts models at rest only in a packaged app (D2)', () => {
 });
 
 test('IPC channels are registered in main.js and exposed by preload.js', () => {
-  for (const ch of ['model-bundle:import', 'diagnostics:save']) {
+  for (const ch of ['model-bundle:import', 'diagnostics:save', 'pilot-log:save']) {
     assert.ok(main.includes(`ipcMain.handle('${ch}'`), `main.js handles ${ch}`);
     assert.ok(preload.includes(`ipcRenderer.invoke('${ch}'`), `preload.js invokes ${ch}`);
   }
   assert.match(preload, /importModelBundle: \(opts\) =>/);
   assert.match(preload, /saveDiagnostics: \(bytes, suggestedName\) =>/);
+  assert.match(preload, /savePilotLog: \(bytes, suggestedName\) =>/);
   assert.ok(preload.includes("exposeInMainWorld('electronAPI'"), 'existing namespace is kept');
 });
 
 test('IPC handlers never throw into the renderer', () => {
-  for (const ch of ['model-bundle:import', 'diagnostics:save']) {
+  for (const ch of ['model-bundle:import', 'diagnostics:save', 'pilot-log:save']) {
     const start = main.indexOf(`ipcMain.handle('${ch}'`);
     const body = main.slice(start, main.indexOf('\n});', start));
     assert.ok(body.includes('try {') && body.includes('} catch (e) {'), `${ch} has a catch-all`);

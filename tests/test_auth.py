@@ -55,6 +55,11 @@ def test_clinical_routes_401_without_token(probe):
     assert probe["correction_no_token"] == 401
     assert probe["pacs_status_no_token"] == 401
     assert probe["report_pdf_no_token"] == 401
+    assert probe["pilot_no_token"] == [401, 401, 401, 401]
+
+
+def test_pilot_routes_open_to_a_signed_in_administrator(probe):
+    assert probe["pilot_bearer"] == [200, 200]
 
 
 def test_wrong_password_401(probe):
