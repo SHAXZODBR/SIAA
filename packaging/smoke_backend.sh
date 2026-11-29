@@ -28,6 +28,19 @@ export SENTINEL_DATA_DIR="$DATA_DIR"
 export SENTINEL_MODELS_DIR="${SENTINEL_MODELS_DIR:-$ROOT/models}"
 echo "smoke: $EXE --host 127.0.0.1 --port $PORT  (models: $SENTINEL_MODELS_DIR, data: $DATA_DIR)"
 
+# The machine fingerprint every licence is bound to: the packaged program must print the same
+# 64 hexadecimal characters at every start (a random network node once made it change).
+fp1="$("$EXE" --print-fingerprint 2>/dev/null | tail -n 1)"
+fp2="$("$EXE" --print-fingerprint 2>/dev/null | tail -n 1)"
+fp3="$("$EXE" --print-fingerprint 2>/dev/null | tail -n 1)"
+if ! printf '%s' "$fp1" | grep -Eq '^[0-9a-f]{64}$'; then
+  echo "ERROR: --print-fingerprint did not print a fingerprint" >&2; exit 1
+fi
+if [ "$fp1" != "$fp2" ] || [ "$fp1" != "$fp3" ]; then
+  echo "ERROR: the machine fingerprint changed between starts of the packaged program" >&2; exit 1
+fi
+echo "  fingerprint stable over three starts; built from: $("$EXE" --print-fingerprint-sources 2>/dev/null | tail -n 1)"
+
 "$EXE" --host 127.0.0.1 --port "$PORT" >"$LOG" 2>&1 &
 PID=$!
 # every process started from this executable: the server and, on macOS/Linux, the helper

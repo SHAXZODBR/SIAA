@@ -173,17 +173,8 @@ def windows_machine_guid() -> Optional[str]:
         return None
 
 
-def get_machine_id() -> str:
-    """Compute a stable machine fingerprint (64 hex characters).
-
-    Mixes:
-      - hostname
-      - OS/platform/arch
-      - CPU model
-      - Windows: the MachineGuid of the Windows installation
-      - macOS: IOPlatformUUID;  Linux: /etc/machine-id
-      - the primary hardware MAC address, on macOS and Linux, and on Windows only when the
-        MachineGuid cannot be read
+def _fingerprint_parts() -> list[tuple[str, str]]:
+    """(name, value) of everything the fingerprint mixes, in the order it is hashed.
 
     On Windows the network address is deliberately left out when the MachineGuid is known:
     Windows can report a different "first" adapter after Wi-Fi is switched off or a dongle is
@@ -192,22 +183,22 @@ def get_machine_id() -> str:
     the licence agreement."""
     system = platform.system()
     guid = windows_machine_guid() if system == 'Windows' else None
-    parts = [
-        socket.gethostname(),
-        system,
-        platform.machine(),
-        platform.processor() or 'cpu-unknown',
-        '' if guid else ','.join(get_mac_addresses()),
+    parts: list[tuple[str, str]] = [
+        ('hostname', socket.gethostname()),
+        ('os', system),
+        ('architecture', platform.machine()),
+        ('cpu', platform.processor() or 'cpu-unknown'),
+        ('mac', '' if guid else ','.join(get_mac_addresses())),
     ]
     if guid:
-        parts.append(guid)
+        parts.append(('machine_guid', guid))
 
     # Linux machine-id
     for path in ('/etc/machine-id', '/var/lib/dbus/machine-id'):
         if os.path.exists(path):
             try:
                 with open(path) as f:
-                    parts.append(f.read().strip())
+                    parts.append(('machine_id', f.read().strip()))
                 break
             except Exception:
                 pass
@@ -222,13 +213,34 @@ def get_machine_id() -> str:
             )
             for line in r.stdout.splitlines():
                 if 'IOPlatformUUID' in line:
-                    parts.append(line.split('"')[-2])
+                    parts.append(('platform_uuid', line.split('"')[-2]))
                     break
         except Exception:
             pass
+    return parts
 
-    fingerprint = '|'.join(parts)
+
+def get_machine_id() -> str:
+    """Compute a stable machine fingerprint (64 hex characters).
+
+    Mixes:
+      - hostname
+      - OS/platform/arch
+      - CPU model
+      - Windows: the MachineGuid of the Windows installation
+      - macOS: IOPlatformUUID;  Linux: /etc/machine-id
+      - the primary hardware MAC address, on macOS and Linux, and on Windows only when the
+        MachineGuid cannot be read
+    """
+    fingerprint = '|'.join(value for _, value in _fingerprint_parts())
     return hashlib.sha256(fingerprint.encode()).hexdigest()
+
+
+def fingerprint_sources() -> list[str]:
+    """Names (never values) of what the fingerprint is built from on this machine, e.g.
+    ['hostname', 'os', 'architecture', 'cpu', 'machine_guid']. For support and for the installer
+    smoke test, which requires 'machine_guid' on Windows."""
+    return [name for name, value in _fingerprint_parts() if value]
 
 
 # ============================================================================

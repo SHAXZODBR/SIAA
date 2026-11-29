@@ -29,6 +29,17 @@ $env:SENTINEL_DATA_DIR = $DataDir
 if (-not $env:SENTINEL_MODELS_DIR) { $env:SENTINEL_MODELS_DIR = Join-Path $Root 'models' }
 Write-Host "smoke: $Exe --host 127.0.0.1 --port $Port  (models: $env:SENTINEL_MODELS_DIR, data: $DataDir)"
 
+# The machine fingerprint every licence is bound to: the packaged program must print the same
+# 64 hexadecimal characters at every start, and on Windows it must be built from the MachineGuid
+# of the installation (a network adapter can change when Wi-Fi is switched off).
+$Fp = @(1..3 | ForEach-Object { "$(& $Exe --print-fingerprint 2>$null | Select-Object -Last 1)".Trim() })
+if ($Fp[0] -notmatch '^[0-9a-f]{64}$') { throw "--print-fingerprint did not print a fingerprint: '$($Fp[0])'" }
+if ($Fp[0] -ne $Fp[1] -or $Fp[0] -ne $Fp[2]) { throw 'the machine fingerprint changed between starts of the packaged program' }
+$FpSources = "$(& $Exe --print-fingerprint-sources 2>$null | Select-Object -Last 1)".Trim()
+Write-Host "  fingerprint stable over three starts; built from: $FpSources"
+if (($FpSources -split ',') -notcontains 'machine_guid') { throw "the Windows fingerprint is not built from the MachineGuid (sources: $FpSources)" }
+if (($FpSources -split ',') -contains 'mac') { throw "the Windows fingerprint still contains a network address (sources: $FpSources)" }
+
 $Proc = Start-Process -FilePath $Exe -ArgumentList @('--host', '127.0.0.1', '--port', "$Port") `
     -PassThru -NoNewWindow -RedirectStandardOutput $Log -RedirectStandardError $ErrLog
 try {

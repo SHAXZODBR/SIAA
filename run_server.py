@@ -63,6 +63,12 @@ def main():
         from src.utils.license import get_machine_id
         print(get_machine_id())
         sys.exit(0)
+    if '--print-fingerprint-sources' in sys.argv:
+        # Names only (hostname, cpu, machine_guid ...), never the values: what the fingerprint
+        # of this machine is built from. Used by the installer smoke test and by support.
+        from src.utils.license import fingerprint_sources
+        print(','.join(fingerprint_sources()))
+        sys.exit(0)
 
     import argparse
     parser = argparse.ArgumentParser(description="Sentinel — Inference Server")

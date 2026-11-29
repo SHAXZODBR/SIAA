@@ -464,3 +464,39 @@ def test_demo_limit_counts_what_was_done_before_a_restart(client, monkeypatch):
         srv._enforce_license_or_demo_limit()
     finally:
         srv.state.license_valid, srv.state.demo_calls_date, srv.state.demo_calls_today = saved
+
+
+def test_fingerprint_sources_name_what_is_used_and_never_a_value(monkeypatch):
+    monkeypatch.setattr(lic.platform, "system", lambda: "Windows")
+    monkeypatch.setattr(lic, "windows_machine_guid", lambda: "0f8fad5b-d9cb-469f-a165-70867728950e")
+    monkeypatch.setattr(lic.uuid, "getnode", lambda: 0x001122334455)
+    names = lic.fingerprint_sources()
+    assert "machine_guid" in names and "mac" not in names           # what the Windows smoke test requires
+    assert names[:4] == ["hostname", "os", "architecture", "cpu"]
+    assert not any("0f8fad5b" in n or "-" in n for n in names)
+
+    monkeypatch.setattr(lic, "windows_machine_guid", lambda: None)  # registry unreadable: the address is used
+    assert "mac" in lic.fingerprint_sources() and "machine_guid" not in lic.fingerprint_sources()
+
+    monkeypatch.setattr(lic.uuid, "getnode", lambda: 0x011122334455)  # ... unless it is a random node
+    assert "mac" not in lic.fingerprint_sources()
+
+
+def test_fingerprint_is_the_hash_of_the_named_parts():
+    import hashlib
+    joined = "|".join(v for _, v in lic._fingerprint_parts())
+    assert lic.get_machine_id() == hashlib.sha256(joined.encode()).hexdigest()
+    assert [n for n, _ in lic._fingerprint_parts()][:5] == ["hostname", "os", "architecture", "cpu", "mac"]
+
+
+def test_installer_smoke_tests_check_the_fingerprint():
+    from pathlib import Path
+    root = Path(lic.__file__).resolve().parents[2]
+    sh = (root / "packaging" / "smoke_backend.sh").read_text(encoding="utf-8")
+    ps = (root / "packaging" / "smoke_backend.ps1").read_text(encoding="utf-8")
+    for text in (sh, ps):
+        assert "--print-fingerprint" in text and "--print-fingerprint-sources" in text
+        assert "the machine fingerprint changed between starts" in text
+    assert "-notcontains 'machine_guid'" in ps and "-contains 'mac'" in ps
+    entry = (root / "run_server.py").read_text(encoding="utf-8")
+    assert "'--print-fingerprint-sources' in sys.argv" in entry
