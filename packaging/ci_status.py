@@ -224,6 +224,63 @@ def cmd_watch(client: Client, args) -> int:
     return 2
 
 
+def split_ranges(size: int, parts: int) -> list[tuple[int, int]]:
+    """[(first byte, last byte)] covering 0..size-1 in at most `parts` nearly equal pieces."""
+    if size <= 0:
+        return []
+    parts = max(1, min(int(parts), size))
+    step = -(-size // parts)                                   # ceiling division
+    return [(start, min(start + step, size) - 1) for start in range(0, size, step)]
+
+
+def download_in_parts(client: Client, api_path: str, target: Path, size: int, connections: int = 12,
+                      accept: str = 'application/vnd.github+json') -> None:
+    """Fetch one large file over several connections and join the pieces.
+
+    GitHub's artifact and release storage can be slow per connection (measured: about 50 KB/s
+    from Tashkent), and the signed address it redirects to must be used within a minute. Every
+    piece therefore asks api.github.com for its own fresh address (the sign-in goes there only),
+    and a piece that fails is asked for again, up to five times."""
+    from concurrent.futures import ThreadPoolExecutor
+
+    ranges = split_ranges(size, connections)
+    tmp = [target.with_name(f'{target.name}.part{i:03d}') for i in range(len(ranges))]
+
+    def fetch(i: int) -> None:
+        first, last = ranges[i]
+        want = last - first + 1
+        if tmp[i].is_file() and tmp[i].stat().st_size == want:
+            return
+        problem: Optional[Exception] = None
+        for _ in range(5):
+            try:
+                req = client.follow_once(api_path, accept=accept)
+                req.add_header('Range', f'bytes={first}-{last}')
+                with urllib.request.build_opener().open(req, timeout=120) as r, open(tmp[i], 'wb') as f:
+                    if r.status != 206:
+                        raise RuntimeError(f'the store ignored the range request (HTTP {r.status})')
+                    while chunk := r.read(1 << 18):
+                        f.write(chunk)
+                if tmp[i].stat().st_size == want:
+                    return
+                problem = RuntimeError(f'piece {i}: {tmp[i].stat().st_size} of {want} bytes')
+            except Exception as e:
+                problem = e
+        raise RuntimeError(f'piece {i} failed five times: {type(problem).__name__}')
+
+    with ThreadPoolExecutor(max_workers=len(ranges) or 1) as pool:
+        list(pool.map(fetch, range(len(ranges))))
+    with open(target, 'wb') as out:
+        for part in tmp:
+            with open(part, 'rb') as f:
+                while chunk := f.read(1 << 20):
+                    out.write(chunk)
+    if target.stat().st_size != size:
+        raise RuntimeError(f'{target.name}: {target.stat().st_size} bytes written, {size} expected')
+    for part in tmp:
+        part.unlink()
+
+
 def cmd_artifacts(client: Client, args) -> int:
     run = pick_run(_runs(client), args.run, args.tag)
     if not run:
@@ -242,11 +299,12 @@ def cmd_artifacts(client: Client, args) -> int:
         if a.get('expired'):
             continue
         target = dest / f"{a['name']}.zip"
-        req = client.follow_once(f"/repos/{client.repo}/actions/artifacts/{a['id']}/zip")
-        with urllib.request.build_opener().open(req, timeout=600) as r, open(target, 'wb') as f:
-            while chunk := r.read(1 << 20):
-                f.write(chunk)
-        print(f'  saved {target} ({target.stat().st_size / 1048576:.0f} MB)')
+        if target.is_file() and target.stat().st_size == a.get('size_in_bytes'):
+            print(f'  already there: {target}')
+            continue
+        download_in_parts(client, f"/repos/{client.repo}/actions/artifacts/{a['id']}/zip", target,
+                          int(a.get('size_in_bytes') or 0), args.connections)
+        print(f'  saved {target} ({target.stat().st_size / 1048576:.0f} MB)', flush=True)
     return 0
 
 
@@ -324,6 +382,7 @@ def main(argv: Optional[list[str]] = None) -> int:
     p.add_argument('--run', type=int, default=None)
     p.add_argument('--tag', default=None)
     p.add_argument('--download', default=None, help='folder to save the artifact zip files into')
+    p.add_argument('--connections', type=int, default=12, help='parallel connections per file (default 12)')
     p = sub.add_parser('assets')
     p.add_argument('--tag', required=True)
     p.add_argument('--download', default=None, help='folder to save the installers into (they contain the model)')

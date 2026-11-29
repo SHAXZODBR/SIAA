@@ -148,3 +148,47 @@ def test_watch_prints_changes_once_and_ends_with_the_runs_conclusion(monkeypatch
     out = capsys.readouterr().out
     assert out.count("tests: in_progress/None") == 1            # an unchanged poll prints nothing
     assert "run 30 completed: failure" in out and "failure: Unit tests: 2 failed" in out
+
+
+def test_split_ranges_cover_the_file_exactly_once():
+    assert ci.split_ranges(10, 3) == [(0, 3), (4, 7), (8, 9)]
+    assert ci.split_ranges(5, 12) == [(0, 0), (1, 1), (2, 2), (3, 3), (4, 4)]
+    assert ci.split_ranges(0, 4) == []
+    size = 644_245_094
+    ranges = ci.split_ranges(size, 12)
+    assert ranges[0][0] == 0 and ranges[-1][1] == size - 1 and len(ranges) == 12
+    assert all(b[0] == a[1] + 1 for a, b in zip(ranges, ranges[1:]))
+
+
+def test_download_in_parts_joins_the_pieces_and_retries_a_failed_one(tmp_path, monkeypatch):
+    payload = bytes(range(256)) * 400                       # 102,400 bytes
+    client = ci.Client("OWNER/NAME", token="secret-test-token-9000")
+    calls = {"n": 0, "auth_seen_by_store": False}
+
+    def fake_follow(path, accept="application/vnd.github+json"):
+        import urllib.request
+        return urllib.request.Request("https://downloads.invalid/signed")
+
+    class _Resp:
+        def __init__(self, data): self.status, self._data, self._pos = 206, data, 0
+        def __enter__(self): return self
+        def __exit__(self, *a): return False
+        def read(self, n):
+            chunk = self._data[self._pos:self._pos + n]; self._pos += len(chunk); return chunk
+
+    class _Opener:
+        def open(self, req, timeout=None):
+            calls["n"] += 1
+            calls["auth_seen_by_store"] |= req.get_header("Authorization") is not None
+            first, last = (int(x) for x in req.get_header("Range").split("=")[1].split("-"))
+            if calls["n"] == 2:                               # one piece breaks once
+                raise OSError("synthetic network failure")
+            return _Resp(payload[first:last + 1])
+
+    monkeypatch.setattr(client, "follow_once", fake_follow)
+    monkeypatch.setattr(ci.urllib.request, "build_opener", lambda *a: _Opener())
+    target = tmp_path / "installer.zip"
+    ci.download_in_parts(client, "/repos/OWNER/NAME/actions/artifacts/1/zip", target, len(payload), connections=4)
+    assert target.read_bytes() == payload
+    assert calls["n"] == 5 and calls["auth_seen_by_store"] is False
+    assert list(tmp_path.glob("*.part*")) == []
