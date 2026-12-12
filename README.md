@@ -37,7 +37,7 @@ no off-the-shelf model can copy.
 |---|---|
 | 🧠 **Brain triage panel** | A locally validated normal-vs-abnormal triage flag — "which scans need a closer look"; unvalidated detectors (public tumor / hemorrhage classifiers) are off by default |
 | 📝 **Auto-drafted reports** | Structured radiology reports in **RU / UZ / EN**; the doctor edits and signs |
-| 🔒 **Fully on-premise & offline** | Patient data never leaves the clinic — built for medical trust and local law |
+| 🔒 **Fully on-premise & offline** | Patient data never leaves the clinic — built for medical trust |
 | 🖼️ **Robust DICOM ingestion** | Multi-frame, compressed, multi-vendor (Philips · GE · Siemens) |
 | 🩺 **Radiologist-in-the-loop** | Decision support — the physician confirms every read, never autonomous |
 | 🔑 **Machine-bound licensing** | RSA-signed, hardware-locked deployment; the validated model is delivered per clinic, encrypted for that one PC |

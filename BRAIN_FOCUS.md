@@ -144,8 +144,8 @@ This is wired into the codebase — `src/inference/data_collector.py` records ev
 ### 2. Anti-piracy is built-in
 Sentinel's RSA-signed license file (`src/utils/license.py`) binds each install to one machine's hardware fingerprint. Move the install to another PC = license invalidates. A clinic that bought 1 seat cannot resell or duplicate the install.
 
-### 3. Local-first is the law in CIS
-Uzbek medical data law forbids patient DICOM leaving the country. Sentinel runs 100% on-premise — Ollama + Gemma 4 + local model registry. No cloud dependency. Competitors offering cloud-based AI are legally blocked from this market.
+### 3. Local-first is what clinics here trust
+Sentinel runs 100% on-premise — Ollama + a local Gemma model + local model registry. No cloud dependency, so no study leaves the clinic. That is our promise to the clinic, not a statement about the law: since the 2026 amendments the Law "On personal data" requires storage inside Uzbekistan only for biometric, genetic and telecom-user data, and whether medical images fall under those categories is for counsel to confirm. Cloud-based competitors are not barred by law and some already work in the region; we compete on offline operation, local languages and price.
 
 ### 4. Brain has higher willingness-to-pay
 Chest is a $5-10/case ceiling. Brain MRI averages $15-25/case at private clinics. Even if Sentinel takes 10% of that as AI fee, brain workflow is 3x more lucrative per case.

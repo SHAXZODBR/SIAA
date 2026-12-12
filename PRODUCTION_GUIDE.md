@@ -31,7 +31,7 @@
 
 ## 3. DICOM Pipeline
 
-- **Anonymizer** strips 30+ PHI tags (PS 3.15 Annex E compliant)
+- **Anonymizer** strips 30+ PHI tags (a subset of the DICOM PS 3.15 Annex E list)
 - Patient name, ID, birth date → `ANONYMIZED` / `ANON_<hash>` / year-only
 - Age banded to decade (`045Y` → `040-049Y`)
 - Private tags removed
@@ -256,7 +256,7 @@ In your `BRAIN_FOCUS.md` you already have the pitch:
 Add to the sheet:
 - **6 working AI models** (chest, brain x4, head CT, mammography)
 - **3 languages** (Russian, Uzbek, English)
-- **100% offline** (HIPAA/Uzbek-law compliant)
+- **100% offline** (no study leaves the clinic PC)
 - **Subscription**: 500–1000 USD / month / clinic
 - **Demo**: 30 minutes, on the doctor's PC
 

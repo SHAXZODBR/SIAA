@@ -6,7 +6,7 @@
 |--------|----------|-----|
 | **Development on your Mac** | Google AI Studio (cloud) | Free, no laptop GPU usage |
 | **Testing demos** | Google AI Studio (cloud) | Fast, no setup |
-| **Clinic deployment** | Local Ollama | Patient data privacy law |
+| **Clinic deployment** | Local Ollama | Patient data stays inside the clinic |
 | **Best quality** | Local Ollama with gemma3:27b | Full control |
 
 ---
@@ -14,9 +14,9 @@
 ## 🎯 The Privacy Truth
 
 **For real clinics in Uzbekistan:**
-- Patient data CANNOT leave the country (medical privacy law)
-- Cloud AI = data sent to Google/etc. = ILLEGAL
-- Local Ollama on clinic PC = LEGAL ✅
+- Our promise to the clinic: patient data does not leave the clinic PC
+- Cloud AI = data sent to Google/etc. = a transfer of health data that needs a legal basis and the patient's written consent (Law "On personal data"; counsel to confirm). We do not do it
+- Local Ollama on clinic PC = nothing is sent anywhere ✅
 
 **For development:**
 - You're testing with sample/demo data
@@ -121,7 +121,7 @@ DEVELOPMENT phase (now):
 
 PRODUCTION phase (clinic):
 └─ Use local Ollama
-    └─ Privacy-compliant, works offline
+    └─ Private by design, works offline
 ```
 
 The code auto-detects which is available. You don't need to change anything.

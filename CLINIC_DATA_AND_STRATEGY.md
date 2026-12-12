@@ -71,7 +71,7 @@ Complete guide on what data to collect from clinics, how the auto-pipeline works
 
 | Requirement | Why Local | Why Not Cloud |
 |-------------|-----------|---------------|
-| **Patient data privacy** | ✅ Never leaves clinic | ❌ Illegal under Uzbek law |
+| **Patient data privacy** | ✅ Never leaves clinic | ❌ Leaves the clinic: needs a legal basis and the patient's consent (counsel to confirm) |
 | **Speed** | ✅ < 15 sec per scan | ❌ 30-60 sec (internet round-trip) |
 | **Reliability** | ✅ Works offline | ❌ Fails if internet goes down |
 | **Cost** | ✅ Free forever | ❌ $0.10-1.00 per scan adds up |
@@ -276,7 +276,7 @@ python training/finetune_clinic_data.py \
 
 #### Technical Pros
 1. **Works 100% locally** — no cloud dependency, perfect for clinics without good internet
-2. **Privacy-compliant** — patient data never leaves clinic (meets Uzbek medical law)
+2. **Private by design** — patient data never leaves the clinic (a product promise, not a legal claim)
 3. **Fast** — ~15 seconds total analysis time, 95% under 30 seconds
 4. **Uses proven pre-trained models** — TorchXRayVision validated in research papers
 5. **Multi-modal** — chest X-ray, brain MRI, head CT all supported
@@ -297,7 +297,7 @@ python training/finetune_clinic_data.py \
 8. **Network effects** — more clinics → more data → better AI → more clinics
 
 #### Regulatory Pros
-1. **Not claimed as diagnostic device** — "AI assistant" positioning avoids FDA-level approval
+1. **Decision support, not autonomous diagnosis** — a radiologist reads and signs every study. This does not remove the need for registration: under Cabinet Resolution No. 738 (in force 26.02.2026) software that assists medical decisions is a medical device in Uzbekistan
 2. **Doctor always reviews** — final sign required, AI is advisory
 3. **Audit trail** — every action logged for compliance
 4. **Data sovereignty** — all data stays in Uzbekistan

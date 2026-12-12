@@ -176,9 +176,16 @@ Most clinics already have broad-consent language in their intake form. If not, a
 > включая системы искусственного интеллекта. Идентифицирующая
 > информация удаляется до любой передачи.*
 
-Once signed by the patient, the clinic is legally cleared to share anonymized DICOMs with you.
+Once signed, the clinic has the patient's written consent on file. Whether that is enough for the clinic to share anonymized DICOMs with you is a question for counsel (see the note below).
 
-**Uzbek-specific legal note:** Under the Law on Personal Data of the Republic of Uzbekistan (2019, amended 2023), once PHI tags are stripped, the data is no longer "personal data" and falls outside the scope of the Act. So the bar to clear is just: ensure proper anonymization happened.
+**Uzbek-specific legal note:** The Law of the Republic of Uzbekistan "On personal data" (No. ZRU-547 of 2 July 2019; amended in 2021, 2023 and 2026) does not say in so many words whether data with the PHI tags stripped are still personal data. What its text says:
+
+- Personal data are information that relates to a specific person or makes it possible to identify them (Article 4).
+- De-identification («обезличивание») means that it becomes impossible to tell which person the data belong to; it is required when personal data are processed for scientific, statistical, historical or sociological research (Article 16).
+- De-identified data are not among the cases the Law lists as outside its scope (Article 3).
+- Data about health are special personal data: they are processed only with the patient's written consent or on another ground listed in Article 25.
+
+So anonymize in every case (section 4), but do not treat that as the whole bar. Three things must be confirmed by counsel, together with the citations above (Russian text on lex.uz, edition of 12 September 2026): whether images with the tags stripped count as de-identified in the Law's sense (a head MRI or CT can show the face, and some images carry text burned into the pixels); whether the consent paragraph above is enough; and whether medical secrecy (Article 45 of the Law "On protection of citizens' health") or an ethics approval adds anything.
 
 Confirm with a UZ-licensed lawyer (~$200) before your first transfer.
 
