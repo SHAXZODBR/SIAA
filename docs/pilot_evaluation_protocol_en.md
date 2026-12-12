@@ -1,6 +1,6 @@
 # SIAA — Sentinel Medical AI · Pilot Evaluation Protocol (2–3 months)
 
-Version 1.1.0 · Document revision 2026-11
+Version 1.2.0 · Document revision 2026-12
 
 ## 1. Purpose
 
@@ -55,7 +55,7 @@ age_band (under 40 / 40-59 / 60+) | priority_finding (yes/no) |
 draft_used (yes/no) | time_to_read_min | model_fingerprint | comment (optional, no PHI)
 ```
 
-**In version 1.1.0 the application keeps this log itself.** After signing, the radiologist answers on the card *Your reading (pilot check)* in the Findings tab: **No relevant finding**, **Relevant finding** or **Not applicable**; for a relevant finding also what the report describes and whether the study should have been read first. The application compares the answer with the AI flag (agree / disagree), adds the age band, the model fingerprint and the times from its own records, and shows the running figures of §7.1 in *Preferences → Pilot*. An administrator exports the log from the same page as a CSV file: the columns above without the two tumor columns and the comment, plus the AI score, the reading itself and the application version; a study is identified by the server's study ID only. A hand-kept sheet is needed only for what the application cannot know: the baseline weeks, the tumor detector if an administrator enabled it, and comments.
+**Since version 1.1.0 the application keeps this log itself.** After signing, the radiologist answers on the card *Your reading (pilot check)* in the Findings tab: **No relevant finding**, **Relevant finding** or **Not applicable**; for a relevant finding also what the report describes and whether the study should have been read first. The application compares the answer with the AI flag (agree / disagree), adds the age band, the model fingerprint and the times from its own records, and shows the running figures of §7.1 in *Preferences → Pilot*. An administrator exports the log from the same page as a CSV file: the columns above without the two tumor columns and the comment, plus the AI score, the reading itself and the application version; a study is identified by the server's study ID only. A hand-kept sheet is needed only for what the application cannot know: the baseline weeks, the tumor detector if an administrator enabled it, and comments.
 
 "Relevant abnormality" is defined in advance by the pilot lead (recommended: any finding that changes management or requires follow-up; incidental normal variants count as normal). Disagreements about a decision are settled by the pilot lead, whose decision is final and recorded.
 
@@ -82,7 +82,7 @@ With 60 abnormal and 40 normal studies the 95% confidence intervals are roughly 
 
 ### 7.2 Secondary (descriptive)
 
-- Tumor detector (only if an administrator enabled pending detectors for the pilot — off by default in 1.1.0): agree / disagree counts; false-flag rate among normal studies.
+- Tumor detector (only if an administrator enabled pending detectors for the pilot — off by default since 1.1.0): agree / disagree counts; false-flag rate among normal studies.
 - Share of studies returned "needs review" and why; analysis failures.
 - Report drafts: % of reports where the draft was used as a starting point; % edited (from the server's corrections table).
 
@@ -124,7 +124,7 @@ If criterion 2 fails, the model must not be used for prioritisation at this clin
 ```
 PILOT EVALUATION REPORT — Sentinel Medical AI
 Clinic: ____________   Period: ______ – ______   Pilot lead: ____________
-Software version: 1.1.0   Triage model fingerprint: ____________   Tumor model fingerprint: ____________
+Software version: 1.2.0   Triage model fingerprint: ____________   Tumor model fingerprint: ____________
 
 1. Enrolment: studies analysed ___ ; adjudicated ___ (normal ___ / abnormal ___); not applicable ___ (reasons)
 2. Triage detector: sensitivity ___ (95% CI ___–___); specificity ___ (95% CI ___–___); PPV ___; NPV ___; flag rate ___

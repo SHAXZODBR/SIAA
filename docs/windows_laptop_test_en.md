@@ -23,7 +23,7 @@ The build script checks all of this itself and prints the exact install command 
 
 This is the path a clinic takes on installation day, so doing it once on your laptop rehearses that day. You need none of the build tools of §0: only the laptop and a USB stick.
 
-1. ☐ Get the installer `Sentinel Medical AI Setup 1.1.0.exe` of the **clinic flavour** (no model inside): on GitHub open *Actions → Build installers →* the newest green run *→ Artifacts →* `sentinel-windows-x64-NO-VALIDATED-MODEL` and unpack the zip. The artifact is kept for **one day**; on the build Mac `packaging/ci_status.py artifacts --download <folder>` saves a copy.
+1. ☐ Get the installer `Sentinel Medical AI Setup 1.2.0.exe` of the **clinic flavour** (no model inside): on GitHub open *Actions → Build installers →* the newest green run *→ Artifacts →* `sentinel-windows-x64-NO-VALIDATED-MODEL` and unpack the zip. The artifact is kept for **one day**; on the build Mac `packaging/ci_status.py artifacts --download <folder>` saves a copy.
 2. ☐ Install it as in §2 and start it. Do §4 (first login, password change) and §5 (wizard). The red banner *the validated model failed to load* is **expected** at this point: this installer carries no model.
 3. ☐ *Preferences → License* shows the **machine fingerprint** (64 characters). Copy it as text and send it to the developer.
 4. ☐ The developer runs `packaging/provision_clinic.py` with that fingerprint (vendor provisioning guide, §4) and gives you a folder with `license.dat` and one `.zip`. Copy the folder to the laptop.
@@ -42,7 +42,7 @@ If step 6 answers *This bundle does not match this computer’s licence key*, ei
    powershell -ExecutionPolicy Bypass -File packaging\build_windows.ps1
    ```
    Steps 0–7 print on screen and go to `packaging\build_windows.log`. The last step (installer compression) looks frozen for 10–20 min — it is not.
-4. ☐ It ends with `BUILD OK` and the installer path + size: `C:\SIAA\sentinel\desktop-app\release\Sentinel Medical AI Setup 1.1.0.exe` (expect ≈ 1.5–2 GB).
+4. ☐ It ends with `BUILD OK` and the installer path + size: `C:\SIAA\sentinel\desktop-app\release\Sentinel Medical AI Setup 1.2.0.exe` (expect ≈ 1.5–2 GB).
    Re-running the script is safe: finished steps are skipped.
 5. ☐ If it fails: it prints the step name, the last 40 log lines and **`>>> Send this file to the developer: C:\SIAA\sentinel\packaging\build_windows.log`** — send that file. Two known hiccups: *Cannot create symbolic link* during electron-builder → Windows Settings → *For developers* → **Developer Mode ON**, re-run; *node-gyp / MSBuild* errors → you have Node 24, install Node 20 LTS.
 
@@ -95,7 +95,9 @@ If step 6 answers *This bundle does not match this computer’s licence key*, ei
 
 26. ☐ Close the app completely (window ✕; on Windows the backend stops too). Reopen it, sign in.
 27. ☐ The study is **still in the worklist** and, once selected, shows **the same brain image** and the same findings/report (restored from the local database + `%APPDATA%\sentinel-medical-ai\previews`).
-28. ☐ Still offline the whole time? Then the test is passed. Turn Wi-Fi back on.
+28. ☐ **Accounts.** *Preferences → Accounts → Add an account*: full name `Test Doctor`, sign-in name `test.doctor`, role *Radiologist*, **Create account**. Write down the temporary password, it is shown once. Sign out and sign in as `test.doctor` with it: the app asks for a new password, then opens.
+29. ☐ Sign in as `admin` again → *Preferences → Accounts* → **Switch off** next to `test.doctor`. Sign out and try to sign in as `test.doctor`: the login screen says *This account is switched off. Ask your administrator.*
+30. ☐ Still offline the whole time? Then the test is passed. Turn Wi-Fi back on.
 
 ## 9. If you see X → send me Y
 

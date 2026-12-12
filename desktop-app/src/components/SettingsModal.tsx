@@ -13,9 +13,10 @@ import { PRODUCT_NAME, VENDOR_NAME, VENDOR_SITE, getPackageVersion } from '../se
 import LicensePanel from './LicensePanel';
 import BrandMark from './BrandMark';
 import { PilotSection } from './PilotCheck';
+import { UsersSection } from './UsersAdmin';
 import { HealthSummary } from './SetupWizard';
 
-type SectionId = 'general' | 'connections' | 'language' | 'ai' | 'pilot' | 'license' | 'shortcuts' | 'about';
+type SectionId = 'general' | 'connections' | 'language' | 'ai' | 'pilot' | 'users' | 'license' | 'shortcuts' | 'about';
 
 const SECTIONS: { id: SectionId; labelKey: I18nKey; icon: string }[] = [
   { id: 'general', labelKey: 'settings.general', icon: '⚕' },
@@ -23,6 +24,7 @@ const SECTIONS: { id: SectionId; labelKey: I18nKey; icon: string }[] = [
   { id: 'language', labelKey: 'settings.language', icon: '🌐' },
   { id: 'ai', labelKey: 'settings.ai', icon: '🧠' },
   { id: 'pilot', labelKey: 'settings.pilot', icon: '✓' },
+  { id: 'users', labelKey: 'settings.users', icon: '👤' },
   { id: 'license', labelKey: 'settings.license', icon: '🔑' },
   { id: 'shortcuts', labelKey: 'settings.shortcuts', icon: '⌨' },
   { id: 'about', labelKey: 'settings.about', icon: 'ⓘ' },
@@ -108,6 +110,7 @@ export default function SettingsModal() {
           {section === 'language' && <LanguageSection settings={settings} update={updateSettings} />}
           {section === 'ai' && <AISection />}
           {section === 'pilot' && <PilotSection />}
+          {section === 'users' && <UsersSection />}
           {section === 'license' && <LicenseSection />}
           {section === 'shortcuts' && <ShortcutsSection />}
           {section === 'about' && <AboutSection />}

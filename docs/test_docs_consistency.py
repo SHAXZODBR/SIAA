@@ -724,3 +724,69 @@ def test_release_contract_names_the_priority_command_and_the_legacy_rule():
                    "`PREDATES_AGE_PRIORITY`", "A model that does not beat the age baseline is not evidence of detection",
                    "priority rules are provisional"):
         assert phrase in text, phrase
+
+
+# ---------------------------------------------------------------- v1.2.0 accounts (Preferences → Accounts)
+
+ACCOUNT_SCREEN = {"en": "Preferences → Accounts", "ru": "Настройки → Учётные записи", "uz": "Sozlamalar → Hisob qaydnomalari"}
+NO_SCREEN = {"en": "no user-management screen", "ru": "нет экрана управления пользователями",
+             "uz": "foydalanuvchilarni boshqarish ekrani yo‘q"}
+
+
+@pytest.mark.parametrize("lang", LANGS)
+def test_accounts_screen_is_documented_under_the_name_the_app_shows(lang):
+    """The admin guide and the user manual send people to the screen by the words of the app's
+    own dictionary, and the admin guide no longer says the screen does not exist."""
+    dictionary = _read(f"desktop-app/src/i18n/{lang}.ts")
+    window, section = ACCOUNT_SCREEN[lang].split(" → ")
+    assert f"'settings.title': '{window}'" in dictionary and f"'settings.users': '{section}'" in dictionary
+    for stem in ("admin_install_guide", "user_manual"):
+        assert ACCOUNT_SCREEN[lang] in _doc(stem, lang), (stem, lang)
+    assert NO_SCREEN[lang] not in _doc("admin_install_guide", lang)
+
+
+@pytest.mark.parametrize("lang", LANGS)
+def test_account_texts_quoted_in_the_guides_are_the_ones_on_screen(lang):
+    dictionary = _read(f"desktop-app/src/i18n/{lang}.ts")
+    def text(key):
+        m = re.search(r"^\s*'" + re.escape(key) + r"': '([^']*)',$", dictionary, re.M)
+        assert m, key
+        return m.group(1)
+    admin, manual = _doc("admin_install_guide", lang), _doc("user_manual", lang)
+    for key in ("login.accountDisabled", "login.tooManyAttempts"):
+        assert text(key) in admin and text(key) in manual, (lang, key)
+    for key in ("users.mustChange", "users.resetPassword", "users.changeMyPassword",
+                "role.radiologist", "role.technician", "role.admin"):
+        assert text(key) in admin, (lang, key)
+    assert text("users.changeMyPassword") in manual, lang
+
+
+@pytest.mark.parametrize("lang", LANGS)
+def test_admin_recovery_command_is_documented_and_real(lang):
+    guide = _doc("admin_install_guide", lang)
+    assert "sentinel-backend.exe\" --reset-admin-password" in guide, lang
+    assert "admin_recovery" in guide and "SENTINEL_DATA_DIR" in guide
+    entry = _read("run_server.py")
+    assert "'--reset-admin-password' in sys.argv" in entry
+    body = entry[entry.index("def main():"):]
+    # handled before the server module is imported: no port is opened, no model is loaded
+    assert body.index("--reset-admin-password") < body.index("import src.inference.server")
+    for script in ("packaging/smoke_backend.sh", "packaging/smoke_backend.ps1"):
+        assert "--reset-admin-password" in _read(script), script      # proven in every packaged build
+
+
+def test_account_rules_quoted_in_the_guides_match_the_server():
+    auth = _read("src/utils/auth.py")
+    routes = _read("src/inference/auth_routes.py")
+    assert "MIN_PASSWORD_LENGTH = 8" in auth
+    assert "MAX_FAILED_LOGINS = 5" in routes and "LOGIN_PAUSE_S = 60" in routes
+    for action in ("user_update", "user_reset_password", "login_refused", "admin_recovery"):
+        assert f'"{action}"' in auth, action
+        for lang in LANGS:
+            assert f"`{action}`" in _doc("admin_install_guide", lang), (lang, action)
+    assert '@router.put("/users/{user_id}")' in routes and '@router.post("/users/{user_id}/reset_password")' in routes
+    for lang in LANGS:
+        guide = _doc("admin_install_guide", lang)
+        assert "/auth/users/<id>/reset_password" in guide and "-Method Put http://127.0.0.1:8000/auth/users/<id>" in guide
+        assert "there is no reset ui" not in guide.lower()
+

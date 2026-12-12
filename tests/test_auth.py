@@ -87,6 +87,27 @@ def test_bad_tokens_rejected(probe):
     assert probe["basic_scheme"] == 401
 
 
+def test_a_switched_off_account_is_refused_on_every_route(probe):
+    """Accounts (v1.2.0), strict posture: the open session ends at once, also on clinical routes."""
+    ua = probe["user_admin"]
+    assert (ua["register"], ua["login"], ua["must_change_password"]) == (200, 200, True)
+    assert ua["studies_before"] == 200
+    assert ua["users_as_doctor"] == 403               # the account list is for administrators
+    assert ua["switch_off"] == 200
+    assert ua["after_switch_off"] == [401, 401]       # /studies and /auth/me with the old token
+    assert ua["login_switched_off"] == [403, "account_disabled"]
+
+
+def test_a_changed_role_applies_at_the_next_sign_in(probe):
+    ua = probe["user_admin"]
+    assert ua["back_on_as_technician"] == 200
+    assert ua["as_technician"] == [200, 403]          # signed in, but a technician cannot open the worklist
+
+
+def test_account_routes_need_a_token(probe):
+    assert probe["user_admin"]["no_token"] == [401, 401, 401, 401]
+
+
 def test_analyze_with_bearer(probe):
     if probe["analyze_bearer"] is None:
         pytest.skip("brain MR study not available for the bearer analyze check")

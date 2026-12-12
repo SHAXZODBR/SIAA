@@ -2,7 +2,7 @@
 
 # SIAA — Sentinel Medical AI · Pilot baholash protokoli (2–3 oy)
 
-Versiya 1.1.0 · Hujjat tahriri 2026-11
+Versiya 1.2.0 · Hujjat tahriri 2026-12
 
 ## 1. Maqsad
 
@@ -57,7 +57,7 @@ age_band (under 40 / 40-59 / 60+) | priority_finding (yes/no) |
 draft_used (yes/no) | time_to_read_min | model_fingerprint | comment (optional, no PHI)
 ```
 
-**1.1.0 versiyasida bu jurnalni ilovaning o‘zi yuritadi.** Imzolagandan keyin rentgenolog **Topilmalar** yorlig‘idagi *Sizning xulosangiz (pilot tekshiruvi)* kartochkasida javob beradi: **Ahamiyatli topilma yo‘q**, **Ahamiyatli topilma bor** yoki **Qo‘llanilmaydi**; ahamiyatli topilma bo‘lsa, xulosada nima tasvirlangani va tekshiruvni birinchi navbatda o‘qish kerak bo‘lgan-bo‘lmagani ham ko‘rsatiladi. Ilova javobni AI belgisi bilan solishtiradi (roziman / rozi emasman), o‘z yozuvlaridan yosh guruhi, model barmoq izi va vaqtni qo‘shadi hamda 7.1-banddagi joriy ko‘rsatkichlarni *Sozlamalar → Pilot* bo‘limida ko‘rsatadi. Administrator jurnalni o‘sha sahifadan CSV fayl sifatida eksport qiladi: yuqoridagi ustunlar, o‘sma detektorining ikki ustuni va izohsiz, qo‘shimcha ravishda AI bahosi, shifokor javobining o‘zi va ilova versiyasi; tekshiruv faqat serverdagi tekshiruv ID si bilan belgilanadi. Qo‘lda yuritiladigan jadval faqat ilova bila olmaydigan narsalar uchun kerak: bazaviy davr haftalari, administrator yoqqan bo‘lsa o‘sma detektori va izohlar.
+**1.1.0 versiyasidan boshlab bu jurnalni ilovaning o‘zi yuritadi.** Imzolagandan keyin rentgenolog **Topilmalar** yorlig‘idagi *Sizning xulosangiz (pilot tekshiruvi)* kartochkasida javob beradi: **Ahamiyatli topilma yo‘q**, **Ahamiyatli topilma bor** yoki **Qo‘llanilmaydi**; ahamiyatli topilma bo‘lsa, xulosada nima tasvirlangani va tekshiruvni birinchi navbatda o‘qish kerak bo‘lgan-bo‘lmagani ham ko‘rsatiladi. Ilova javobni AI belgisi bilan solishtiradi (roziman / rozi emasman), o‘z yozuvlaridan yosh guruhi, model barmoq izi va vaqtni qo‘shadi hamda 7.1-banddagi joriy ko‘rsatkichlarni *Sozlamalar → Pilot* bo‘limida ko‘rsatadi. Administrator jurnalni o‘sha sahifadan CSV fayl sifatida eksport qiladi: yuqoridagi ustunlar, o‘sma detektorining ikki ustuni va izohsiz, qo‘shimcha ravishda AI bahosi, shifokor javobining o‘zi va ilova versiyasi; tekshiruv faqat serverdagi tekshiruv ID si bilan belgilanadi. Qo‘lda yuritiladigan jadval faqat ilova bila olmaydigan narsalar uchun kerak: bazaviy davr haftalari, administrator yoqqan bo‘lsa o‘sma detektori va izohlar.
 
 «Ahamiyatli patologiya» ta’rifini pilot rahbari oldindan belgilaydi (tavsiya: davolash taktikasini o‘zgartiradigan yoki kuzatuvni talab qiladigan har qanday topilma; tasodifiy normal variantlar norma hisoblanadi). Qaror bo‘yicha kelishmovchiliklarni pilot rahbari hal qiladi; uning qarori yakuniy va qayd etiladi.
 
@@ -84,7 +84,7 @@ Yana ikki ustun natijani to‘g‘ri talqin qilishga yordam beradi. **age_band**
 
 ### 7.2 Ikkilamchi (tavsifiy)
 
-- O‘sma detektori (faqat administrator pilot uchun tasdiqlanmagan (pending) detektorlarni yoqqan bo‘lsa — 1.1.0 versiyada ular sukut bo‘yicha o‘chirilgan): roziman / rozi emasman sonlari; normal tekshiruvlar orasida yolg‘on belgilar ulushi.
+- O‘sma detektori (faqat administrator pilot uchun tasdiqlanmagan (pending) detektorlarni yoqqan bo‘lsa — 1.1.0 versiyadan boshlab ular sukut bo‘yicha o‘chirilgan): roziman / rozi emasman sonlari; normal tekshiruvlar orasida yolg‘on belgilar ulushi.
 - «Ko‘rib chiqish kerak» belgisi bilan qaytgan tekshiruvlar ulushi va sabablari; tahlil xatolari.
 - Hisobot qoralamalari: qoralama boshlang‘ich nuqta sifatida ishlatilgan hisobotlar %; tahrirlangan % (serverning tuzatishlar jadvalidan).
 
@@ -126,7 +126,7 @@ Agar 2-mezon bajarilmasa, model qayta tasdiqlanmaguncha ushbu klinikada ustuvorl
 ```
 PILOT BAHOLASH HISOBOTI — Sentinel Medical AI
 Klinika: ____________   Davr: ______ – ______   Pilot rahbari: ____________
-Dasturiy ta’minot versiyasi: 1.1.0   Triaj modeli barmoq izi: ____________   O‘sma modeli barmoq izi: ____________
+Dasturiy ta’minot versiyasi: 1.2.0   Triaj modeli barmoq izi: ____________   O‘sma modeli barmoq izi: ____________
 
 1. Kiritish: tahlil qilingan tekshiruvlar ___ ; baholangan ___ (normal ___ / patologik ___); qo‘llanilmaydi ___ (sabablari)
 2. Triaj detektori: sezgirlik ___ (95 % IO ___–___); spetsifiklik ___ (95 % IO ___–___); PPV ___; NPV ___; belgilash darajasi ___

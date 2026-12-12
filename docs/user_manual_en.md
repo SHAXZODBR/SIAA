@@ -1,6 +1,6 @@
 # SIAA — Sentinel Medical AI · User Manual for Radiologists
 
-Version 1.1.0 (desktop app and AI server) · Document revision 2026-12
+Version 1.2.0 (desktop app and AI server) · Document revision 2026-12
 
 ---
 
@@ -30,7 +30,9 @@ Accounts are created by your administrator. Roles: **radiologist** (analyse, edi
 4. **First login with a temporary password:** the app opens a *Change password* form before anything else. Enter the temporary password, then a new one (at least 8 characters, twice). Until you do this, the workstation stays locked.
 5. The session lasts 12 hours. When it expires you are returned to the login screen (*Session expired — please sign in again*). Anything you had not signed or exported stays on the server and reappears in the worklist after you log in.
 
-To change your password later, ask your administrator (the change-password form is shown by the application whenever the server marks your account as *must change password*).
+To change your password later: **Preferences → Accounts → Change my password** (menu *Preferences…*; the current password is asked). If you have forgotten it, ask your administrator for a temporary one. You choose a new password at the next sign-in.
+
+The login screen can also say *This account is switched off. Ask your administrator.* (an administrator switched your account off) or *Too many wrong passwords. Wait one minute and try again.* (five wrong passwords in a row). If an administrator changes your role or resets your password while you work, you are returned to the login screen and sign in again.
 
 Sign out with **File → Sign Out**. Signing out clears every patient object from the screen.
 

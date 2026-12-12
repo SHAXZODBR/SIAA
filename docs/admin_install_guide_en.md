@@ -1,6 +1,6 @@
 # SIAA — Sentinel Medical AI · Installation and Administration Guide (Hospital IT)
 
-Version 1.1.0 · Document revision 2026-12
+Version 1.2.0 · Document revision 2026-12
 
 This guide is for the IT administrator of the clinic. The radiologist-facing manual is `user_manual_en.md`.
 
@@ -78,9 +78,9 @@ Until the bundle is imported, a clinic-flavour install reports `/health` → `"s
 
 The very first start creates the `admin` account (role *admin*):
 
-- If the environment variable **`SENTINEL_ADMIN_PASSWORD`** is set when the server starts for the first time, that value is the admin password.
+- If the environment variable **`SENTINEL_ADMIN_PASSWORD`** is set when the server starts for the first time, that value is the admin password. It needs at least 8 characters; a shorter value is ignored and a one-time password is generated instead.
 - Otherwise a **random one-time password** is generated and printed **once**: to the server console and, as WARNING lines, to the log file `<data dir>\logs\sentinel_YYYY-MM-DD.log` (in a packaged build also to `<data dir>\logs\backend.log`). Look for the banner *FIRST-RUN ADMIN ACCOUNT CREATED (one-time password)*.
-- Either way the account is flagged **must change password**: the first login opens a change-password form and nothing else works until the password is replaced (minimum 8 characters in the app).
+- Either way the account is flagged **must change password**: the first login opens a change-password form and nothing else works until the password is replaced (minimum 8 characters).
 
 Never leave the one-time password in a file other people can read. The log line is the only place it is stored.
 
@@ -223,7 +223,7 @@ When sending logs to the vendor, send `sentinel_*.log` / `backend.log` only; nev
 1. Back up the data directory (§6.1).
 2. Run the new installer over the old version (Windows) or replace the app bundle (macOS). The data directory is untouched.
 3. Start the app once as admin. The database **migrates itself** (new columns are added; nothing is dropped). Check `/health` → `version` and the login-screen version.
-4. The desktop app and the server carry the same version number (1.1.0 at this revision); the version is printed on every PDF.
+4. The desktop app and the server carry the same version number (1.2.0 at this revision); the version is printed on every PDF.
 5. **Clinic flavour:** the update replaces the program folder, including the imported model — import the same model bundle again (§5.4) and check that `/health` returns `"status": "ok"`. A full-flavour installer brings its model with it and encrypts it again at first start (§8.3).
 
 ### 8.2 Model update — the MANIFEST and the release gate
@@ -291,7 +291,7 @@ Set these for the server process (in a packaged build the desktop shell already 
 Start with **`GET http://127.0.0.1:8000/health`** (open it in a browser on the PC; no login needed). It returns:
 
 ```json
-{ "status": "ok" | "degraded" | "error", "version": "1.1.0", "device": "cpu",
+{ "status": "ok" | "degraded" | "error", "version": "1.2.0", "device": "cpu",
   "auth_required": true, "offline": true,
   "ai_settings": { "show_pending_detectors": false, "source": "default" },
   "dicom_decoders": { "ok": true, "syntaxes": { "JPEG Lossless SV1": "ok", "JPEG 2000 Lossless": "ok", "…": "ok" } },
@@ -316,7 +316,11 @@ Start with **`GET http://127.0.0.1:8000/health`** (open it in a browser on the P
 | Model import refused | Notification after *Import model bundle*; audit log | See the reason table in §5.4 (`bundle_not_for_this_machine`: licence and bundle are not from the same delivery for this PC). The previous model is still in place. |
 | Upload refused: *No readable DICOM file in the upload* | — | The files are not DICOM (screenshots, ZIP, NIfTI). Export the study from the scanner/PACS as DICOM. |
 | Everyone logged out at once | `jwt_secret.key` deleted or `SENTINEL_JWT_SECRET` changed | Expected after such a change; users simply log in again. |
-| Forgot admin password | — | There is no reset UI. Stop the server, back up `sentinel.db`, and contact the vendor for the reset procedure (a new one-time admin password is generated only when no admin account exists). |
+| Forgot admin password | — | Another administrator resets it in *Preferences → Accounts*. If no administrator can sign in, use the recovery command of §11.1 (application closed). |
+| A doctor forgot their password | — | An administrator: *Preferences → Accounts → Reset password*. Hand over the temporary password in person. |
+| Login screen: *This account is switched off. Ask your administrator.* | *Preferences → Accounts* | An administrator switched the account off. *Switch on* if that was a mistake. |
+| Login screen: *Too many wrong passwords. Wait one minute and try again.* | `logs\sentinel_*.log` (*Sign-in paused*) | Five wrong passwords in a row for that sign-in name. Wait one minute; if the password is forgotten, an administrator resets it (§11). |
+| A user is sent back to the login screen in the middle of work | audit log: `user_update`, `user_reset_password` | An administrator changed the role, reset the password or switched the account off. The person signs in again. |
 | PDF export fails | Report tab toast *Could not export the PDF* | Check free disk space and that the chosen folder is writable; try the Downloads folder. |
 
 Pytest smoke tests for the server (`tests\`) can be run by the vendor on request.
@@ -336,7 +340,36 @@ It does **not** contain images or previews, the database, `license.dat`, `jwt_se
 
 ## 11. User management (admin)
 
-There is no user-management screen in this build; use the API from the clinic PC (PowerShell shown, `curl` works the same):
+**In the app: *Preferences → Accounts*.** Every user sees their own account there and can change their own password (the current one is asked). An administrator also sees all accounts of this installation and can:
+
+| Action | What happens |
+|---|---|
+| **Add an account** | Full name, sign-in name (3 to 32 Latin letters, digits, dot, dash or underscore), role, and a temporary password (the app proposes a random one). The password is shown once after the account is created: hand it over in person. With *Ask for a new password at the first sign-in* ticked (the default), the person must replace it before anything else works. |
+| **Change the role** | *Radiologist*: view, analyse, edit and sign reports. *Technician*: upload only. *Administrator*: everything, including accounts, licence, models and the audit log. The person's open session ends; the new role applies at the next sign-in. |
+| **Switch off / Switch on** | A switched-off account cannot sign in (the login screen says so) and its open session ends at once. Accounts are never deleted, because every signed report keeps the account that signed it. Switch off the account of a person who has left. |
+| **Reset password** | Sets a new temporary password and ends the person's open session. Use it when a doctor has forgotten their password. |
+
+Rules the server enforces:
+
+- A password has at least 8 characters. Passwords are stored as bcrypt hashes; nobody, the vendor included, can read one back.
+- An administrator cannot change their own role, switch off their own account or reset their own password in this list: another administrator does it, and one's own password is changed with *Change my password*. So the installation always keeps an active administrator. Keep **two** administrator accounts.
+- Every change is written to the audit log (`register`, `user_update`, `user_reset_password`, `login_refused`, `admin_recovery`) with the administrator who made it. A password is never logged.
+- After five wrong passwords in a row for one sign-in name, further tries for that name wait one minute.
+- Give each doctor a personal account: the signature on a report is the account that signed it.
+
+### 11.1 Nobody can sign in as an administrator
+
+Close the application, then run this on the clinic PC as the Windows user who normally runs the application:
+
+```powershell
+& "<install>\resources\backend\sentinel-backend\sentinel-backend.exe" --reset-admin-password
+```
+
+It prints the sign-in name of the oldest administrator account and a new one-time password, switches that account on and ends its sessions. Sign in and choose a new password. The audit log records the recovery (`admin_recovery`). If the PC uses another data folder (`SENTINEL_DATA_DIR`), set the same variable first. Whoever can run programs under that Windows account can do this, just as they could copy the database file: protect the Windows account and the disk (§12).
+
+### 11.2 The same through the API
+
+From the clinic PC (PowerShell shown, `curl` works the same):
 
 ```powershell
 # 1. log in as admin → token
@@ -344,19 +377,22 @@ $r = Invoke-RestMethod -Method Post http://127.0.0.1:8000/auth/login -ContentTyp
      -Body '{"username":"admin","password":"<admin password>"}'
 $h = @{ Authorization = "Bearer $($r.access_token)" }
 
-# 2. create a radiologist (roles: radiologist | technician | admin)
+# 2. create a radiologist (roles: radiologist | technician | admin);
+#    add "mustChangePassword":true to ask for a new password at the first sign-in
 Invoke-RestMethod -Method Post http://127.0.0.1:8000/auth/register -Headers $h -ContentType application/json `
      -Body '{"username":"ivanova","password":"<temporary password>","fullName":"Dr. A. Ivanova","role":"radiologist"}'
 
-# 3. list users / read the audit log
+# 3. list accounts; switch one off; give one a temporary password (<id> comes from the list)
 Invoke-RestMethod http://127.0.0.1:8000/auth/users -Headers $h
-Invoke-RestMethod "http://127.0.0.1:8000/audit/log?limit=200" -Headers $h
+Invoke-RestMethod -Method Put http://127.0.0.1:8000/auth/users/<id> -Headers $h -ContentType application/json `
+     -Body '{"active":false}'
+Invoke-RestMethod -Method Post http://127.0.0.1:8000/auth/users/<id>/reset_password -Headers $h `
+     -ContentType application/json -Body '{"new_password":"<temporary password>"}'
 
-# 4. verify the audit-log hash chain (expect ok: true)
+# 4. read the audit log; verify its hash chain (expect ok: true)
+Invoke-RestMethod "http://127.0.0.1:8000/audit/log?limit=200" -Headers $h
 Invoke-RestMethod http://127.0.0.1:8000/audit/verify -Headers $h
 ```
-
-Give each doctor a personal account — the signature on a report is the account that signed it. Passwords are stored as bcrypt hashes; the API cannot show them back.
 
 ---
 
@@ -370,7 +406,7 @@ Give each doctor a personal account — the signature on a report is the account
 - Unvalidated (pending) detectors are off by default (§5.5); every change of that setting is audit-logged. The diagnostics zip (§10) contains no patient data, no keys and no licence file.
 - Signed reports are tamper-evident (SHA-256 of the text, signer, time, model identity, audit entry) and the audit log is a hash chain verifiable with `GET /audit/verify` (§7), but the database file itself can be edited by anyone with disk access — protect the account and the disk.
 - Uploaded files never keep their client file names on disk; temporary files are removed after analysis.
-- Give every user a personal account, remove accounts when staff leave, and keep the one-time admin password out of shared documents.
+- Give every user a personal account, switch off the accounts of staff who leave (*Preferences → Accounts*, §11), keep two administrator accounts, and keep the one-time admin password out of shared documents.
 
 ---
 
@@ -380,9 +416,9 @@ The installer described in §3 is produced by the GitHub Actions workflow `.gith
 
 ### 13.1 Triggering the build and collecting the installer
 
-1. GitHub → **Actions** → **Build installers** → **Run workflow** (any branch), or push a tag of the form `v1.1.0` — tag builds additionally attach the installers to a *draft* GitHub Release (it stays a draft until a person publishes it). *Run workflow* has one input, `include_validated_model` (ticked by default): untick it to build the **clinic flavour** (§3) — the step *Restore validated triage model* is skipped and the job summary says so. Tag builds always include the model: on a `v*` tag the restore runs with `--require`, so a missing model fails the build instead of producing a model-less installer.
+1. GitHub → **Actions** → **Build installers** → **Run workflow** (any branch), or push a tag of the form `v1.2.0` — tag builds additionally attach the installers to a *draft* GitHub Release (it stays a draft until a person publishes it). *Run workflow* has one input, `include_validated_model` (ticked by default): untick it to build the **clinic flavour** (§3) — the step *Restore validated triage model* is skipped and the job summary says so. Tag builds always include the model: on a `v*` tag the restore runs with `--require`, so a missing model fails the build instead of producing a model-less installer.
 2. Wait for the *Windows installer (NSIS x64)* job to finish (it is slow: Python dependencies with CPU-only PyTorch 2.11.0 / torchvision 0.26.0, PyInstaller, models, installer compression).
-3. Where the installer appears depends on whether it contains the validated model — the repository is public, and a workflow artifact can be downloaded by any signed-in GitHub user. **Full flavour:** only from a `v*` tag build, attached to the tag's *draft* GitHub Release (**Releases** → the draft → `Sentinel Medical AI Setup 1.1.0.exe`; a draft is visible only to people with write access to the repository; once published, a release of this public repository can be downloaded by anyone, so do not publish a draft that still holds the full installer). Re-running the workflow of a tag whose release was already published (or *Run workflow* on that tag) uploads nothing and fails: the full installer only ever goes into a *draft* release — build it under a new `v*` tag. It is never uploaded as a workflow artifact: a *Run workflow* on a branch with `include_validated_model` ticked is a rehearsal — it builds and smoke-tests, uploads nothing and says so in the job summary. **Clinic flavour:** on the run page, **Artifacts** → `sentinel-windows-x64-NO-VALIDATED-MODEL` — a zip containing `Sentinel Medical AI Setup 1.1.0.exe` (electron-builder writes it to `desktop-app/release/`). Artifacts are kept for **1 day** only (`retention-days: 1`): download the installer right after the run and store it with the release records.
+3. Where the installer appears depends on whether it contains the validated model — the repository is public, and a workflow artifact can be downloaded by any signed-in GitHub user. **Full flavour:** only from a `v*` tag build, attached to the tag's *draft* GitHub Release (**Releases** → the draft → `Sentinel Medical AI Setup 1.2.0.exe`; a draft is visible only to people with write access to the repository; once published, a release of this public repository can be downloaded by anyone, so do not publish a draft that still holds the full installer). Re-running the workflow of a tag whose release was already published (or *Run workflow* on that tag) uploads nothing and fails: the full installer only ever goes into a *draft* release — build it under a new `v*` tag. It is never uploaded as a workflow artifact: a *Run workflow* on a branch with `include_validated_model` ticked is a rehearsal — it builds and smoke-tests, uploads nothing and says so in the job summary. **Clinic flavour:** on the run page, **Artifacts** → `sentinel-windows-x64-NO-VALIDATED-MODEL` — a zip containing `Sentinel Medical AI Setup 1.2.0.exe` (electron-builder writes it to `desktop-app/release/`). Artifacts are kept for **1 day** only (`retention-days: 1`): download the installer right after the run and store it with the release records.
 4. Without the validated model the artifact is named `sentinel-windows-x64-NO-VALIDATED-MODEL`. That is the **clinic flavour** when you built it on purpose (`include_validated_model` unticked): hand it out only together with the per-PC model bundle and licence (§5.4, `docs/vendor_provisioning_en.md`). If you expected the full flavour from a branch build, the `MODEL_BUNDLE_TOKEN` secret is missing or cannot read the models repository (13.2) — such an install reports `/health` → `"status": "degraded"` until a bundle is imported. A `v*` tag build fails in that case instead.
 
 ### 13.2 Secrets: the validated model and code signing

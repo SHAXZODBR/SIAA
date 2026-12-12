@@ -2,7 +2,7 @@
 
 # Pilot agreement proposal — Sentinel Medical AI, brain MRI triage
 
-Proposal no. [____] · Date [__.__.____] · Software release 1.1.0 · Text in square brackets is to be completed by the parties.
+Proposal no. [____] · Date [__.__.____] · Software release 1.2.0 · Text in square brackets is to be completed by the parties.
 
 ## 1. Parties
 

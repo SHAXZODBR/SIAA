@@ -136,7 +136,7 @@ def test_sections_carry_status_versions_and_identities(api, bearer, diag_env):
     versions = json.loads(zf.read("versions.json"))
     for key in ("app", "python", "torch", "transformers", "os"):
         assert key in versions
-    assert versions["app"] == "1.1.0"
+    assert versions["app"] == "1.2.0"
     models = json.loads(zf.read("models.json"))
     assert {"brain_triage", "brain_tumor_class", "head_ct"} <= set(models)
     assert models["brain_triage"]["status"] == "validated"

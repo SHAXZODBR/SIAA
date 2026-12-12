@@ -2,7 +2,7 @@
 
 # SIAA — Sentinel Medical AI · Rentgenolog shifokorlar uchun foydalanuvchi qo‘llanmasi
 
-Versiya 1.1.0 (ish stoli ilovasi va AI serveri) · Hujjat tahriri 2026-12
+Versiya 1.2.0 (ish stoli ilovasi va AI serveri) · Hujjat tahriri 2026-12
 
 ---
 
@@ -32,7 +32,9 @@ Hisob qaydnomalarini administrator yaratadi. Rollar: **rentgenolog shifokor** (t
 4. **Vaqtinchalik parol bilan birinchi kirish:** ilova boshqa hamma narsadan oldin *Parolni o‘zgartirish* shaklini ochadi. Vaqtinchalik parolni, so‘ngra yangi parolni (kamida 8 ta belgi, ikki marta) kiriting. Buni bajarmaguningizcha ish stantsiyasi qulflangan holda qoladi.
 5. Sessiya 12 soat davom etadi. Muddati tugagach, siz kirish ekraniga qaytarilasiz (*Sessiya tugadi — qayta kiring*). Imzolanmagan yoki eksport qilinmagan hamma narsa serverda saqlanib qoladi va kirganingizdan keyin tekshiruvlar ro‘yxatida yana paydo bo‘ladi.
 
-Parolni keyinroq o‘zgartirish uchun administratoringizga murojaat qiling (server sizning hisobingizni *parolni o‘zgartirish shart* deb belgilaganida ilova parolni o‘zgartirish shaklini o‘zi ko‘rsatadi).
+Parolni keyinroq o‘zgartirish uchun: **Sozlamalar → Hisob qaydnomalari → Parolimni o‘zgartirish** (*Sozlamalar…* menyusi; joriy parol so‘raladi). Parolni unutgan bo‘lsangiz, administratordan vaqtinchalik parol so‘rang. Yangi parolni keyingi kirishda o‘zingiz tanlaysiz.
+
+Kirish ekrani quyidagilarni ham ko‘rsatishi mumkin: *Bu hisob qaydnomasi faolsizlantirilgan. Administratoringizga murojaat qiling.* (administrator hisob qaydnomangizni faolsizlantirgan) yoki *Noto‘g‘ri parol juda ko‘p kiritildi. Bir daqiqa kutib, qayta urinib ko‘ring.* (ketma-ket besh marta noto‘g‘ri parol). Agar ish paytida administrator rolingizni o‘zgartirsa yoki parolingizni tiklasa, siz kirish ekraniga qaytarilasiz va qaytadan kirasiz.
 
 Tizimdan chiqish: **Fayl → Chiqish**. Chiqishda ekrandagi barcha bemor ob’ektlari tozalanadi.
 

@@ -69,6 +69,21 @@ def main():
         from src.utils.license import fingerprint_sources
         print(','.join(fingerprint_sources()))
         sys.exit(0)
+    if '--reset-admin-password' in sys.argv:
+        # Local recovery when nobody can sign in as an administrator any more. Run on the clinic
+        # PC itself, with the application closed, as the Windows user who runs the application
+        # (same data folder). The oldest administrator account gets a new one-time password,
+        # printed once here and never stored in readable form; the audit log records the recovery.
+        # Only the account module is imported: no server start, no model load.
+        from src.utils.auth import AuthManager
+        username, one_time = AuthManager().recover_admin()
+        print('=' * 70)
+        print('  ADMINISTRATOR ACCESS RECOVERED (one-time password)')
+        print(f'  username: {username}')
+        print(f'  password: {one_time}')
+        print('  Sign in and choose a new password. The audit log records this recovery.')
+        print('=' * 70, flush=True)
+        sys.exit(0)
 
     import argparse
     parser = argparse.ArgumentParser(description="Sentinel — Inference Server")

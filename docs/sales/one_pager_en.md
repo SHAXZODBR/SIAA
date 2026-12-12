@@ -1,6 +1,6 @@
 # Sentinel Medical AI — brain MRI triage for your clinic
 
-*SIAA Medical AI, Tashkent · software release 1.1.0 · one-page overview*
+*SIAA Medical AI, Tashkent · software release 1.2.0 · one-page overview*
 
 ## What it is
 

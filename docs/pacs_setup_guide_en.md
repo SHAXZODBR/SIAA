@@ -1,6 +1,6 @@
 # SIAA — Sentinel Medical AI · Connecting to the clinic archive (PACS)
 
-Version 1.1.0 · Document revision 2026-11 · For the clinic's IT administrator and the vendor's engineer on installation day. Russian version: `pacs_setup_guide_ru.md`.
+Version 1.2.0 · Document revision 2026-12 · For the clinic's IT administrator and the vendor's engineer on installation day. Russian version: `pacs_setup_guide_ru.md`.
 
 Without this link the product works as before: a radiologist loads a study folder by hand (user manual §5). The link removes that step. It is optional and can be switched on later.
 
@@ -72,7 +72,7 @@ Restart the *Orthanc* service. Check on the Sentinel PC: `http://127.0.0.1:8042`
 
 ## 5. Step 3 — a Sentinel account for the link
 
-The link signs in to Sentinel like a person does. Create an account for it (role `radiologist`) the way every account is created, admin guide §11:
+The link signs in to Sentinel like a person does. Create an account for it (role `radiologist`) in *Preferences → Accounts*, with a long random password and **without** the tick at *Ask for a new password at the first sign-in* (a program cannot choose a new password). Or create it through the API, admin guide §11.2:
 
 ```powershell
 Invoke-RestMethod -Method Post http://127.0.0.1:8000/auth/register -Headers $h -ContentType application/json `
@@ -117,7 +117,7 @@ Every Windows account on this PC that is allowed to open *System Properties* can
 | Status bar shows **PACS: offline**; `/pacs/status` → `last_error` contains `HTTP 401 (check ORTHANC_USER/ORTHANC_PASSWORD)` | The gateway refused the password | Compare `ORTHANC_PASSWORD` with `RegisteredUsers` in the gateway configuration; restart Sentinel after a change |
 | The log says *the gateway still has the example password* and `/pacs/status` → `in_process_watcher: false` | `ORTHANC_PASSWORD` is the text from the example file | Choose a real password in the gateway configuration (step 2) and in `ORTHANC_PASSWORD`; restart both |
 | `last_error` contains `ConnectionError` | The gateway is not running or `ORTHANC_URL` is wrong | Start the *Orthanc* service. The link retries by itself with growing pauses of up to five minutes and continues where it stopped |
-| `last_error` contains `inference login rejected: HTTP 401` | The account of step 3 does not exist or its password differs | Create the account or correct `SENTINEL_SERVICE_PASSWORD`; restart Sentinel |
+| `last_error` contains `inference login rejected: HTTP 401` (or `HTTP 403`, `HTTP 429`) | 401: the account of step 3 does not exist or its password differs. 403: the account is switched off. 429: five wrong passwords in a row | Create the account, switch it on in *Preferences → Accounts*, or correct `SENTINEL_SERVICE_PASSWORD`; restart Sentinel |
 | `last_error` contains `demo-limited (HTTP 402)` | The licence is not valid on this PC | Admin guide §5.3 |
 | The study never arrives in the gateway (`http://127.0.0.1:8042` shows nothing new) | The archive cannot reach the PC, or the gateway refuses the sender | Firewall rule for port 4242; AE title and IP address in `DicomModalities` must be the ones the archive really uses |
 | The study is in the gateway but not in the worklist after three minutes | The scanner is still sending (no pause of `StableAge` seconds yet), or Sentinel does not analyse this kind of study | `/pacs/status` → `watcher.processed` shows what happened to each study; `requires_review` there means the study is not brain MRI |

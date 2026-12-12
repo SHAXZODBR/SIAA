@@ -39,7 +39,9 @@ CREATE TABLE IF NOT EXISTS users (
     role TEXT NOT NULL CHECK(role IN ('admin', 'radiologist', 'technician')),
     created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
     last_login TIMESTAMP,
-    must_change_password INTEGER DEFAULT 0
+    must_change_password INTEGER DEFAULT 0,
+    is_active INTEGER DEFAULT 1,
+    token_version INTEGER DEFAULT 0
 );
 
 CREATE TABLE IF NOT EXISTS studies (
@@ -152,6 +154,11 @@ CREATE INDEX IF NOT EXISTS idx_audit_timestamp ON audit_log(timestamp);
 # non-constant default in SQLite, so timestamps here are set explicitly on insert.
 MIGRATIONS = [
     ("users",      "must_change_password", "INTEGER DEFAULT 0"),
+    # Account switched off by an administrator (0) and the session counter: every
+    # sign-in token carries the counter it was issued under, and a reset password,
+    # a new role or a switched-off account raises it, which ends the open sessions.
+    ("users",      "is_active",            "INTEGER DEFAULT 1"),
+    ("users",      "token_version",        "INTEGER DEFAULT 0"),
     ("studies",    "study_instance_uid",   "TEXT"),
     ("studies",    "accession_number",     "TEXT"),
     ("studies",    "patient_name",         "TEXT"),
@@ -734,8 +741,8 @@ class SentinelDB:
         """Public user fields (no password hash)."""
         with self._connect() as conn:
             row = conn.execute(
-                "SELECT id, username, full_name, role, created_at, last_login, must_change_password "
-                "FROM users WHERE id=?", (user_id,)
+                "SELECT id, username, full_name, role, created_at, last_login, must_change_password, "
+                "is_active, token_version FROM users WHERE id=?", (user_id,)
             ).fetchone()
         return dict(row) if row else None
 

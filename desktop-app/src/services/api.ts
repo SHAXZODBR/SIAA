@@ -23,6 +23,8 @@ import {
   MODEL_IMPORT_ERROR_KEYS, filenameFromContentDisposition, defaultDiagnosticsName, looksLikeZip,
 } from './adminTools';
 import type { ModelImportFailure } from './adminTools';
+import { mapAdminUsers } from './userAdmin';
+import type { AdminUser } from './userAdmin';
 
 // ===== Inference Server API =====
 
@@ -957,4 +959,44 @@ export async function downloadPilotLog(): Promise<PilotLogDownload> {
   const bytes = new Uint8Array(res.data as ArrayBuffer);
   if (!looksLikePilotCsv(bytes)) throw new InvalidPayloadError('pilot log response is not the expected table');
   return { bytes, filename: defaultPilotLogName() };
+}
+
+// ----- Accounts (v1.2.0): Preferences → Accounts ------------------------------
+// Administrator JWT; the server refuses with a reason code in `detail`
+// (services/userAdmin.ts → userAdminErrorKey turns it into a sentence).
+
+/** GET /auth/users → every account of the installation (never a password). */
+export async function listUsers(): Promise<AdminUser[]> {
+  const res = await inferenceAPI.get('/auth/users');
+  const users = mapAdminUsers(res.data);
+  if (!users) throw new InvalidPayloadError('GET /auth/users did not return a list of accounts');
+  return users;
+}
+
+/** POST /auth/register → the new account's id. */
+export async function createUser(input: {
+  username: string; fullName: string; role: string; password: string; mustChangePassword: boolean;
+}): Promise<string> {
+  const res = await inferenceAPI.post('/auth/register', input);
+  return String(res.data?.userId ?? '');
+}
+
+/** PUT /auth/users/{id}: only the fields given are changed. */
+export async function updateUser(id: string, patch: { fullName?: string; role?: string; active?: boolean }): Promise<void> {
+  await inferenceAPI.put(`/auth/users/${encodeURIComponent(id)}`, patch);
+}
+
+/** POST /auth/users/{id}/reset_password: a temporary password for someone else. */
+export async function resetUserPassword(id: string, newPassword: string, mustChange = true): Promise<void> {
+  await inferenceAPI.post(`/auth/users/${encodeURIComponent(id)}/reset_password`, {
+    new_password: newPassword,
+    must_change: mustChange,
+  });
+}
+
+/** Reason code and HTTP status of a refused account request (both null: no answer). */
+export function userAdminFailure(e: unknown): { code: string | null; status: number | null } {
+  const err = e as AxiosError<any>;
+  const detail = err?.response?.data?.detail;
+  return { code: typeof detail === 'string' ? detail : null, status: err?.response?.status ?? null };
 }

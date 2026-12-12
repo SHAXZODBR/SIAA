@@ -41,6 +41,16 @@ if [ "$fp1" != "$fp2" ] || [ "$fp1" != "$fp3" ]; then
 fi
 echo "  fingerprint stable over three starts; built from: $("$EXE" --print-fingerprint-sources 2>/dev/null | tail -n 1)"
 
+# Local recovery of administrator access (admin guide, "User management"): the packaged program
+# must do it on its own, without starting a server. The data folder here is the throw-away one,
+# and the one-time password it prints is not shown.
+recover_out="$("$EXE" --reset-admin-password 2>/dev/null)" || {
+  echo "ERROR: --reset-admin-password failed in the packaged program" >&2; exit 1; }
+case "$recover_out" in
+  *"ADMINISTRATOR ACCESS RECOVERED"*) echo "  administrator recovery command works in the packaged program" ;;
+  *) echo "ERROR: --reset-admin-password did not recover an administrator account" >&2; exit 1 ;;
+esac
+
 "$EXE" --host 127.0.0.1 --port "$PORT" >"$LOG" 2>&1 &
 PID=$!
 # every process started from this executable: the server and, on macOS/Linux, the helper

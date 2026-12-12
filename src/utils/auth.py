@@ -6,6 +6,7 @@ All auth is local — no internet required.
 
 import hashlib
 import os
+import re
 import secrets
 import time
 from datetime import datetime
@@ -55,6 +56,23 @@ SECRET_KEY = _load_or_create_secret()
 ALGORITHM = "HS256"
 TOKEN_EXPIRE_HOURS = 12
 
+# One floor for every new password: the same one the desktop app asks for.
+MIN_PASSWORD_LENGTH = 8
+ROLES = ("admin", "radiologist", "technician")
+# Sign-in names are typed at the login screen and printed in the audit trail.
+USERNAME_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._-]{2,31}$")
+FULL_NAME_MAX = 80
+
+
+class UserAdminError(Exception):
+    """A refused account operation. `code` is the machine-readable reason the
+    desktop app translates; `status` is the HTTP status the route answers with."""
+
+    def __init__(self, code: str, status: int = 400):
+        super().__init__(code)
+        self.code = code
+        self.status = status
+
 
 def hash_password(password: str) -> str:
     """Hash a password using bcrypt directly."""
@@ -75,12 +93,18 @@ def verify_password(plain_password: str, hashed_password: str) -> bool:
         return False
 
 
-def create_token(user_id: str, username: str, role: str) -> str:
-    """Create a JWT token for authenticated sessions."""
+def create_token(user_id: str, username: str, role: str, token_version: int = 0) -> str:
+    """Create a JWT token for authenticated sessions.
+
+    `tv` is the account's session counter at sign-in (users.token_version). The
+    route guards compare it with the stored value on every request, so a reset
+    password, a new role or a switched-off account ends the open sessions at
+    once instead of when the token expires."""
     payload = {
         "sub": user_id,
         "username": username,
         "role": role,
+        "tv": int(token_version or 0),
         "exp": int(time.time()) + TOKEN_EXPIRE_HOURS * 3600,
     }
     return jwt.encode(payload, SECRET_KEY, algorithm=ALGORITHM)
@@ -123,13 +147,14 @@ class AuthManager:
         full_name: str,
         role: str = "radiologist",
         created_by: Optional[str] = None,
+        must_change_password: bool = False,
     ) -> Optional[str]:
         """Register a new user. Returns user ID or None if failed."""
-        if role not in ("admin", "radiologist", "technician"):
+        if role not in ROLES:
             logger.error(f"Invalid role: {role}")
             return None
-        if not password or len(password) < 6:
-            logger.error("Password too short (min 6 chars)")
+        if not password or len(password) < MIN_PASSWORD_LENGTH:
+            logger.error(f"Password too short (min {MIN_PASSWORD_LENGTH} chars)")
             return None
 
         password_hash = hash_password(password)
@@ -140,6 +165,7 @@ class AuthManager:
                 password_hash=password_hash,
                 full_name=full_name,
                 role=role,
+                must_change_password=must_change_password,
             )
             logger.info(f"User registered: {username} ({role})")
             self.db.log_action(created_by or user_id, "register", "user", user_id)
@@ -150,7 +176,7 @@ class AuthManager:
 
     def change_password(self, user_id: str, old_password: str, new_password: str) -> bool:
         """Change a user's password after verifying the old one."""
-        if not new_password or len(new_password) < 6:
+        if not new_password or len(new_password) < MIN_PASSWORD_LENGTH:
             return False
         try:
             conn = self.db._connect()
@@ -185,6 +211,13 @@ class AuthManager:
             row = conn.execute(
                 "SELECT * FROM users WHERE username=?", (username,)
             ).fetchone()
+            if row is None:
+                # "Ivanova" typed for "ivanova": accepted when exactly one account matches
+                # (new accounts cannot differ only in letter case; an old database might).
+                rows = conn.execute(
+                    "SELECT * FROM users WHERE lower(username)=lower(?) LIMIT 2", (username,)
+                ).fetchall()
+                row = rows[0] if len(rows) == 1 else None
             conn.close()
         except Exception as e:
             logger.error(f"Login query failed: {e}")
@@ -199,6 +232,12 @@ class AuthManager:
             logger.warning(f"Login failed: wrong password for '{username}'")
             return None
 
+        # Only someone who knows the password learns that the account is switched off.
+        if not int(user["is_active"] if user.get("is_active") is not None else 1):
+            logger.warning(f"Login refused: account '{username}' is switched off")
+            self.db.log_action(user["id"], "login_refused", "user", user["id"], details="account switched off")
+            return {"disabled": True}
+
         # Update last login
         conn = self.db._connect()
         conn.execute(
@@ -209,7 +248,7 @@ class AuthManager:
         conn.close()
 
         # Generate token
-        token = create_token(user["id"], user["username"], user["role"])
+        token = create_token(user["id"], user["username"], user["role"], user.get("token_version") or 0)
 
         self.db.log_action(user["id"], "login", "user", user["id"])
 
@@ -257,6 +296,13 @@ class AuthManager:
             # POST /auth/change_password succeeds.
             pw = os.environ.get("SENTINEL_ADMIN_PASSWORD")
             generated = False
+            if pw and len(pw) < MIN_PASSWORD_LENGTH:
+                # A too-short value must not leave the installation without an administrator.
+                logger.warning(
+                    f"SENTINEL_ADMIN_PASSWORD is shorter than {MIN_PASSWORD_LENGTH} characters and was "
+                    "ignored; a one-time password is generated instead."
+                )
+                pw = None
             if not pw:
                 pw = secrets.token_urlsafe(12)
                 generated = True
@@ -293,10 +339,185 @@ class AuthManager:
                 )
 
     def list_users(self) -> list[dict]:
-        """List all users (admin only)."""
+        """List all users (admin only). Never returns password hashes."""
         conn = self.db._connect()
         rows = conn.execute(
-            "SELECT id, username, full_name, role, created_at, last_login, must_change_password FROM users"
+            "SELECT id, username, full_name, role, created_at, last_login, must_change_password, "
+            "is_active FROM users ORDER BY created_at, username"
         ).fetchall()
         conn.close()
-        return [dict(r) for r in rows]
+        out = []
+        for r in rows:
+            d = dict(r)
+            d["is_active"] = bool(d["is_active"] if d.get("is_active") is not None else 1)
+            d["must_change_password"] = bool(d.get("must_change_password") or 0)
+            out.append(d)
+        return out
+
+    # ─── Sessions ────────────────────────────────────────────────────────────
+    def session_is_current(self, payload: Optional[dict]) -> bool:
+        """True while the account behind a decoded token still exists, is
+        switched on, has the role the token was issued for and has not had its
+        sessions ended since (password reset, role change, switch-off)."""
+        if not payload:
+            return False
+        row = self.db.get_user(str(payload.get("sub") or ""))
+        if row is None:
+            return False
+        if not int(row["is_active"] if row.get("is_active") is not None else 1):
+            return False
+        if row.get("role") != payload.get("role"):
+            return False
+        return int(row.get("token_version") or 0) == int(payload.get("tv") or 0)
+
+    # ─── Account administration (admin only; the routes check the role) ──────
+    @staticmethod
+    def _active_admins(conn, exclude_id: str = "") -> int:
+        return conn.execute(
+            "SELECT COUNT(*) FROM users WHERE role='admin' AND COALESCE(is_active, 1)=1 AND id<>?",
+            (exclude_id,),
+        ).fetchone()[0]
+
+    def admin_update_user(
+        self,
+        target_id: str,
+        by_id: str,
+        full_name: Optional[str] = None,
+        role: Optional[str] = None,
+        active: Optional[bool] = None,
+    ) -> dict:
+        """Change another account's name, role or on/off state.
+
+        Refused: your own role or on/off state (an administrator cannot lock
+        themselves out by a slip), and any change that would leave the
+        installation without an active administrator. A role change or a
+        switch-off ends the account's open sessions. Every change is audit-logged."""
+        if role is not None and role not in ROLES:
+            raise UserAdminError("invalid_role")
+        if full_name is not None:
+            full_name = full_name.strip()
+            if not full_name or len(full_name) > FULL_NAME_MAX:
+                raise UserAdminError("invalid_full_name")
+
+        conn = self.db._connect()
+        try:
+            conn.execute("BEGIN IMMEDIATE")
+            row = conn.execute(
+                "SELECT id, username, full_name, role, COALESCE(is_active, 1) AS is_active "
+                "FROM users WHERE id=?", (target_id,)
+            ).fetchone()
+            if row is None:
+                raise UserAdminError("user_not_found", 404)
+            cur = dict(row)
+            new_role = cur["role"] if role is None else role
+            new_active = bool(cur["is_active"]) if active is None else bool(active)
+            role_changes = new_role != cur["role"]
+            active_changes = new_active != bool(cur["is_active"])
+
+            if target_id == by_id and (role_changes or active_changes):
+                raise UserAdminError("cannot_change_self")
+            loses_admin = cur["role"] == "admin" and bool(cur["is_active"]) and (
+                new_role != "admin" or not new_active)
+            if loses_admin and self._active_admins(conn, exclude_id=target_id) == 0:
+                raise UserAdminError("last_admin", 409)
+
+            changes = []
+            if full_name is not None and full_name != cur["full_name"]:
+                conn.execute("UPDATE users SET full_name=? WHERE id=?", (full_name, target_id))
+                changes.append("name changed")
+            if role_changes:
+                conn.execute("UPDATE users SET role=? WHERE id=?", (new_role, target_id))
+                changes.append(f"role {cur['role']} -> {new_role}")
+            if active_changes:
+                conn.execute("UPDATE users SET is_active=? WHERE id=?", (int(new_active), target_id))
+                changes.append("switched on" if new_active else "switched off")
+            if role_changes or active_changes:
+                conn.execute(
+                    "UPDATE users SET token_version=COALESCE(token_version, 0)+1 WHERE id=?", (target_id,))
+            if changes:
+                self.db.log_action(by_id, "user_update", "user", target_id,
+                                   details="; ".join(changes), conn=conn)
+            conn.commit()
+        except Exception:
+            conn.rollback()
+            raise
+        finally:
+            conn.close()
+        if changes:
+            logger.info(f"User {cur['username']} updated by {by_id}: {'; '.join(changes)}")
+        return {"id": target_id, "changed": changes}
+
+    def admin_reset_password(self, target_id: str, by_id: str, new_password: str,
+                             must_change: bool = True) -> None:
+        """Set another account's password. The person must choose their own at
+        the next sign-in (unless `must_change` is off, for a service account),
+        and the account's open sessions end. Your own password is changed with
+        change_password, which asks for the old one."""
+        if target_id == by_id:
+            raise UserAdminError("use_change_password")
+        if not new_password or len(new_password) < MIN_PASSWORD_LENGTH:
+            raise UserAdminError("password_too_short")
+        conn = self.db._connect()
+        try:
+            conn.execute("BEGIN IMMEDIATE")
+            row = conn.execute("SELECT username FROM users WHERE id=?", (target_id,)).fetchone()
+            if row is None:
+                raise UserAdminError("user_not_found", 404)
+            conn.execute(
+                "UPDATE users SET password_hash=?, must_change_password=?, "
+                "token_version=COALESCE(token_version, 0)+1 WHERE id=?",
+                (hash_password(new_password), int(bool(must_change)), target_id),
+            )
+            self.db.log_action(by_id, "user_reset_password", "user", target_id, conn=conn)
+            conn.commit()
+        except Exception:
+            conn.rollback()
+            raise
+        finally:
+            conn.close()
+        logger.info(f"Password of {dict(row)['username']} reset by {by_id}")
+
+    def recover_admin(self) -> tuple[str, str]:
+        """Local recovery when nobody can sign in as an administrator any more
+        (run_server.py --reset-admin-password, on the clinic PC itself).
+
+        Gives the oldest administrator account a new one-time password, switches
+        it on and ends its sessions; creates `admin` when no administrator exists.
+        Returns (username, one-time password). The caller prints it once."""
+        pw = secrets.token_urlsafe(12)
+        conn = self.db._connect()
+        try:
+            conn.execute("BEGIN IMMEDIATE")
+            row = conn.execute(
+                "SELECT id, username FROM users WHERE role='admin' ORDER BY created_at, username LIMIT 1"
+            ).fetchone()
+            if row is None:
+                conn.rollback()
+                conn.close()
+                conn = None
+                # "admin" may be taken by an account that is no longer an administrator.
+                for name in ("admin", "admin2", "admin3", "admin4", "admin5"):
+                    user_id = self.register_user(name, pw, "Administrator", "admin",
+                                                 must_change_password=True)
+                    if user_id is not None:
+                        self.db.log_action(user_id, "admin_recovery", "user", user_id,
+                                           details="administrator account created on the clinic PC")
+                        return name, pw
+                raise UserAdminError("recovery_failed", 500)
+            cur = dict(row)
+            conn.execute(
+                "UPDATE users SET password_hash=?, must_change_password=1, is_active=1, "
+                "token_version=COALESCE(token_version, 0)+1 WHERE id=?",
+                (hash_password(pw), cur["id"]),
+            )
+            self.db.log_action(cur["id"], "admin_recovery", "user", cur["id"],
+                               details="one-time password issued on the clinic PC", conn=conn)
+            conn.commit()
+            return cur["username"], pw
+        except Exception:
+            if conn is not None:
+                conn.rollback()
+            raise
+        finally:
+            if conn is not None:
+                conn.close()

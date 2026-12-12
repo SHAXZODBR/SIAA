@@ -72,6 +72,40 @@ def main() -> None:
         out["pilot_bearer"] = [c.get("/pilot/summary", headers=bearer).status_code,
                                c.get("/pilot/export.csv", headers=bearer).status_code]
         out["basic_scheme"] = c.get("/studies", headers={"Authorization": "Basic abc"}).status_code
+
+        # Accounts (v1.2.0): a switched-off account's token is refused on clinical routes as well,
+        # and a changed role takes effect at the next sign-in. Invented name and password.
+        doctor_login = {"username": "probe.doctor", "password": "Probe-Pass-11"}
+        reg = c.post("/auth/register", headers=bearer, json={
+            **doctor_login, "fullName": "Probe Doctor", "role": "radiologist", "mustChangePassword": True})
+        uid = reg.json().get("userId", "") if reg.status_code == 200 else ""
+        r = c.post("/auth/login", json=doctor_login)
+        doctor = {"Authorization": f"Bearer {(r.json() if r.status_code == 200 else {}).get('access_token', '')}"}
+        ua = {
+            "register": reg.status_code,
+            "login": r.status_code,
+            "must_change_password": (r.json() if r.status_code == 200 else {}).get("must_change_password"),
+            "studies_before": c.get("/studies", headers=doctor).status_code,
+            "users_as_doctor": c.get("/auth/users", headers=doctor).status_code,
+        }
+        ua["switch_off"] = c.put(f"/auth/users/{uid}", headers=bearer, json={"active": False}).status_code
+        ua["after_switch_off"] = [c.get("/studies", headers=doctor).status_code,
+                                  c.get("/auth/me", headers=doctor).status_code]
+        r = c.post("/auth/login", json=doctor_login)
+        ua["login_switched_off"] = [r.status_code, r.json().get("detail")]
+        ua["back_on_as_technician"] = c.put(
+            f"/auth/users/{uid}", headers=bearer, json={"active": True, "role": "technician"}).status_code
+        r = c.post("/auth/login", json=doctor_login)
+        technician = {"Authorization": f"Bearer {(r.json() if r.status_code == 200 else {}).get('access_token', '')}"}
+        ua["as_technician"] = [c.get("/auth/me", headers=technician).status_code,
+                               c.get("/studies", headers=technician).status_code]
+        ua["no_token"] = [
+            c.get("/auth/users").status_code,
+            c.post("/auth/register", json={**doctor_login, "username": "probe.other", "fullName": "X"}).status_code,
+            c.put(f"/auth/users/{uid}", json={"active": False}).status_code,
+            c.post(f"/auth/users/{uid}/reset_password", json={"new_password": "Probe-Pass-22"}).status_code,
+        ]
+        out["user_admin"] = ua
         if parts:
             r = c.post("/analyze/study", files=parts, headers=bearer)
             out["analyze_bearer"] = {"status": r.status_code,

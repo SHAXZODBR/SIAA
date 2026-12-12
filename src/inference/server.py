@@ -66,7 +66,7 @@ from src.utils.offline import OFFLINE
 
 # Server/app version reported in /health and stamped on every analysis
 # (desktop-app/package.json carries the same number for the UI build).
-APP_VERSION = "1.1.0"
+APP_VERSION = "1.2.0"
 
 # All mutable state (DB, logs, corrections, JWT secret) lives under DATA_DIR.
 # Wire the logger before anything else imports (auth_routes creates the default

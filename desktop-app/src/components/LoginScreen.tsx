@@ -43,6 +43,10 @@ export default function LoginScreen() {
       const info = describeApiError(err);
       console.error('Login failed:', info.code, info.detail);
       if (info.code === 'auth') setError(t('login.badCredentials'));
+      // 403 account_disabled: the password was right, an administrator switched the account off
+      else if (info.code === 'forbidden' && info.detail === 'account_disabled') setError(t('login.accountDisabled'));
+      // 429 too_many_attempts: five wrong passwords in a row, the server asks for a one-minute pause
+      else if (info.detail === 'too_many_attempts') setError(t('login.tooManyAttempts'));
       else if (info.code === 'network') setError(t('health.aiServerDown'));
       else setError(t('health.aiServerError'));
     } finally {

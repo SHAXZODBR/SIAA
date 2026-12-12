@@ -2,7 +2,7 @@
 
 # SIAA — Sentinel Medical AI · O‘rnatish va ma’muriy boshqaruv qo‘llanmasi (kasalxona IT xizmati)
 
-Versiya 1.1.0 · Hujjat tahriri 2026-12
+Versiya 1.2.0 · Hujjat tahriri 2026-12
 
 Ushbu qo‘llanma klinikaning IT administratori uchun mo‘ljallangan. Rentgenolog shifokorlar uchun qo‘llanma — `user_manual_uz.md`.
 
@@ -80,9 +80,9 @@ Paket import qilinmaguncha klinika variantidagi o‘rnatish `/health` → `"stat
 
 Eng birinchi ishga tushirishda `admin` hisob qaydnomasi (roli *admin*) yaratiladi:
 
-- Agar server birinchi marta ishga tushganda **`SENTINEL_ADMIN_PASSWORD`** muhit o‘zgaruvchisi berilgan bo‘lsa, uning qiymati administrator paroli bo‘ladi.
+- Agar server birinchi marta ishga tushganda **`SENTINEL_ADMIN_PASSWORD`** muhit o‘zgaruvchisi berilgan bo‘lsa, uning qiymati administrator paroli bo‘ladi. U kamida 8 ta belgidan iborat bo‘lishi kerak; qisqaroq qiymat e’tiborga olinmaydi va uning o‘rniga bir martalik parol yaratiladi.
 - Aks holda **tasodifiy bir martalik parol** yaratiladi va **bir marta** chop etiladi: server konsoliga va, WARNING darajasidagi qatorlar sifatida, `<ma’lumotlar papkasi>\logs\sentinel_YYYY-MM-DD.log` jurnal fayliga (yig‘ilgan distributivda — `<ma’lumotlar papkasi>\logs\backend.log` ga ham). *FIRST-RUN ADMIN ACCOUNT CREATED (one-time password)* bannerini qidiring.
-- Har ikkala holda ham hisob qaydnomasi **parolni o‘zgartirish shart** deb belgilanadi: birinchi kirishda parolni o‘zgartirish shakli ochiladi va parol almashtirilmaguncha boshqa hech narsa ishlamaydi (ilovada kamida 8 ta belgi).
+- Har ikkala holda ham hisob qaydnomasi **parolni o‘zgartirish shart** deb belgilanadi: birinchi kirishda parolni o‘zgartirish shakli ochiladi va parol almashtirilmaguncha boshqa hech narsa ishlamaydi (kamida 8 ta belgi).
 
 Bir martalik parolni boshqalar o‘qiy oladigan faylda hech qachon qoldirmang. Jurnal qatori — u saqlanadigan yagona joy.
 
@@ -223,7 +223,7 @@ Jurnallarni yetkazib beruvchiga yuborishda faqat `sentinel_*.log` / `backend.log
 1. Ma’lumotlar papkasining zaxira nusxasini oling (6.1-band).
 2. Yangi o‘rnatuvchini eski versiya ustidan ishga tushiring (Windows) yoki ilova paketini almashtiring (macOS). Ma’lumotlar papkasiga tegilmaydi.
 3. Ilovani bir marta administrator sifatida ishga tushiring. Ma’lumotlar bazasi **o‘zi migratsiya qiladi** (yangi ustunlar qo‘shiladi; hech narsa o‘chirilmaydi). `/health` → `version` ni va kirish ekranidagi versiyani tekshiring.
-4. Ish stoli ilovasi va server bir xil versiya raqamiga ega (ushbu tahrirda 1.1.0); versiya har bir PDF da chop etiladi.
+4. Ish stoli ilovasi va server bir xil versiya raqamiga ega (ushbu tahrirda 1.2.0); versiya har bir PDF da chop etiladi.
 5. **Klinika varianti:** yangilanish dastur papkasini import qilingan model bilan birga almashtiradi — xuddi shu model paketini qayta import qiling (5.4-band) va `/health` `"status": "ok"` qaytarishini tekshiring. To‘liq variant o‘rnatuvchisi modelni o‘zi bilan olib keladi va birinchi ishga tushirishda uni yana shifrlaydi (8.3-band).
 
 ### 8.2 Modelni yangilash — MANIFEST va reliz darvozasi
@@ -291,7 +291,7 @@ Server jarayoni uchun beriladi (yig‘ilgan distributivda ish stoli qobig‘i `S
 **`GET http://127.0.0.1:8000/health`** dan boshlang (kompyuterdagi brauzerda oching; kirish talab qilinmaydi). U quyidagini qaytaradi:
 
 ```json
-{ "status": "ok" | "degraded" | "error", "version": "1.1.0", "device": "cpu",
+{ "status": "ok" | "degraded" | "error", "version": "1.2.0", "device": "cpu",
   "auth_required": true, "offline": true,
   "ai_settings": { "show_pending_detectors": false, "source": "default" },
   "dicom_decoders": { "ok": true, "syntaxes": { "JPEG Lossless SV1": "ok", "JPEG 2000 Lossless": "ok", "…": "ok" } },
@@ -316,7 +316,11 @@ Server jarayoni uchun beriladi (yig‘ilgan distributivda ish stoli qobig‘i `S
 | Model importi rad etildi | *Model paketini import qilish* dan keyingi bildirishnoma; audit jurnali | 5.4-banddagi sabablar jadvaliga qarang (`bundle_not_for_this_machine`: litsenziya va paket shu kompyuter uchun bitta yetkazib berishdan emas). Oldingi model joyida qoladi. |
 | Yuklash rad etildi: *No readable DICOM file in the upload* | — | Fayllar DICOM emas (skrinshotlar, ZIP, NIfTI). Tekshiruvni tomograf/PACS dan DICOM sifatida eksport qiling. |
 | Hamma bir vaqtda tizimdan chiqib ketdi | `jwt_secret.key` o‘chirilgan yoki `SENTINEL_JWT_SECRET` o‘zgartirilgan | Bunday o‘zgarishdan keyin kutilgan holat; foydalanuvchilar shunchaki qayta kiradi. |
-| Administrator paroli unutilgan | — | Tiklash interfeysi yo‘q. Serverni to‘xtating, `sentinel.db` ning zaxira nusxasini oling va tiklash tartibi uchun yetkazib beruvchiga murojaat qiling (yangi bir martalik administrator paroli faqat administrator hisob qaydnomasi mavjud bo‘lmaganda yaratiladi). |
+| Administrator paroli unutilgan | — | Boshqa administrator uni *Sozlamalar → Hisob qaydnomalari* da tiklaydi. Agar hech bir administrator kira olmasa, 11.1-bo‘limdagi tiklash buyrug‘idan foydalaning (ilova yopiq holda). |
+| Shifokor o‘z parolini unutgan | — | Administrator: *Sozlamalar → Hisob qaydnomalari → Parolni tiklash*. Vaqtinchalik parolni shaxsan topshiring. |
+| Kirish ekrani: *Bu hisob qaydnomasi faolsizlantirilgan. Administratoringizga murojaat qiling.* | *Sozlamalar → Hisob qaydnomalari* | Administrator hisob qaydnomasini faolsizlantirgan. Bu xato bo‘lsa, *Faollashtirish* ni bosing. |
+| Kirish ekrani: *Noto‘g‘ri parol juda ko‘p kiritildi. Bir daqiqa kutib, qayta urinib ko‘ring.* | `logs\sentinel_*.log` (*Sign-in paused*) | Shu kirish nomi uchun ketma-ket besh marta noto‘g‘ri parol kiritilgan. Bir daqiqa kuting; parol unutilgan bo‘lsa, administrator uni tiklaydi (11-bo‘lim). |
+| Foydalanuvchi ish o‘rtasida kirish ekraniga qaytarildi | audit jurnali: `user_update`, `user_reset_password` | Administrator rolni o‘zgartirgan, parolni tiklagan yoki hisob qaydnomasini faolsizlantirgan. Odam qaytadan kiradi. |
 | PDF eksporti bajarilmaydi | «Hisobot» yorlig‘idagi bildirishnoma *PDF eksport qilib bo‘lmadi* | Bo‘sh disk joyini va tanlangan papkaga yozish mumkinligini tekshiring; «Yuklab olishlar» papkasini sinab ko‘ring. |
 
 Server uchun pytest tekshiruv testlarini (`tests\`) so‘rov bo‘yicha yetkazib beruvchi bajarishi mumkin.
@@ -336,7 +340,36 @@ Unda tasvirlar va prevyular, ma’lumotlar bazasi, `license.dat`, `jwt_secret.ke
 
 ## 11. Foydalanuvchilarni boshqarish (administrator)
 
-Ushbu yig‘ilmada foydalanuvchilarni boshqarish ekrani yo‘q; klinika kompyuteridan API dan foydalaning (PowerShell ko‘rsatilgan, `curl` xuddi shunday ishlaydi):
+**Ilovada: *Sozlamalar → Hisob qaydnomalari*.** Har bir foydalanuvchi u yerda o‘z hisob qaydnomasini ko‘radi va o‘z parolini o‘zgartira oladi (joriy parol so‘raladi). Administrator ushbu o‘rnatmaning barcha hisob qaydnomalarini ham ko‘radi va quyidagilarni qila oladi:
+
+| Amal | Nima sodir bo‘ladi |
+|---|---|
+| **Hisob qaydnomasi qo‘shish** | F.I.Sh., kirish nomi (3 tadan 32 tagacha lotin harfi, raqam, nuqta, chiziqcha yoki pastki chiziq), rol va vaqtinchalik parol (ilova tasodifiy parol taklif qiladi). Parol hisob qaydnomasi yaratilgandan keyin bir marta ko‘rsatiladi: uni shaxsan topshiring. *Birinchi kirishda yangi parol so‘ralsin* belgilangan bo‘lsa (standart holat), odam parolni almashtirmaguncha boshqa hech narsa ishlamaydi. |
+| **Rolni o‘zgartirish** | *Rentgenolog shifokor*: ko‘rish, tahlil qilish, hisobotlarni tahrirlash va imzolash. *Rentgen laboranti*: faqat yuklash. *Administrator*: hammasi, jumladan hisob qaydnomalari, litsenziya, modellar va audit jurnali. Odamning ochiq seansi tugaydi; yangi rol keyingi kirishdan boshlab amal qiladi. |
+| **Faolsizlantirish / Faollashtirish** | Faolsizlantirilgan hisob qaydnomasi bilan kirib bo‘lmaydi (kirish ekrani buni aytadi), uning ochiq seansi esa darhol tugaydi. Hisob qaydnomalari o‘chirilmaydi, chunki har bir imzolangan hisobot uni imzolagan hisob qaydnomasini saqlaydi. Ishdan ketgan xodimning hisob qaydnomasini faolsizlantiring. |
+| **Parolni tiklash** | Yangi vaqtinchalik parol o‘rnatadi va odamning ochiq seansini tugatadi. Shifokor parolini unutganda foydalaning. |
+
+Server amal qiladigan qoidalar:
+
+- Parol kamida 8 ta belgidan iborat. Parollar bcrypt xeshlari sifatida saqlanadi; parolni hech kim, jumladan yetkazib beruvchi ham, qayta o‘qiy olmaydi.
+- Administrator bu ro‘yxatda o‘z rolini o‘zgartira olmaydi, o‘z hisob qaydnomasini faolsizlantira olmaydi va o‘z parolini tiklay olmaydi: buni boshqa administrator qiladi, o‘z paroli esa *Parolimni o‘zgartirish* orqali o‘zgartiriladi. Shu sababli o‘rnatmada doimo faol administrator qoladi. **Ikkita** administrator hisob qaydnomasini saqlang.
+- Har bir o‘zgarish uni amalga oshirgan administrator bilan birga audit jurnaliga yoziladi (`register`, `user_update`, `user_reset_password`, `login_refused`, `admin_recovery`). Parol jurnalga hech qachon yozilmaydi.
+- Bitta kirish nomi uchun ketma-ket besh marta noto‘g‘ri parol kiritilgach, shu nom uchun keyingi urinishlar bir daqiqa kutadi.
+- Har bir shifokorga shaxsiy hisob qaydnomasi bering: hisobotdagi imzo uni imzolagan hisob qaydnomasidir.
+
+### 11.1 Hech kim administrator sifatida kira olmayapti
+
+Ilovani yoping, so‘ngra klinika kompyuterida, ilovani odatda ishga tushiradigan Windows foydalanuvchisi nomidan quyidagini bajaring:
+
+```powershell
+& "<install>\resources\backend\sentinel-backend\sentinel-backend.exe" --reset-admin-password
+```
+
+Buyruq eng eski administrator hisob qaydnomasining kirish nomini va yangi bir martalik parolni chop etadi, shu hisob qaydnomasini faollashtiradi va uning seanslarini tugatadi. Kiring va yangi parol tanlang. Audit jurnali tiklashni qayd etadi (`admin_recovery`). Agar kompyuterda boshqa ma’lumotlar papkasi (`SENTINEL_DATA_DIR`) ishlatilsa, avval o‘sha o‘zgaruvchini bering. Buni shu Windows hisob qaydnomasi nomidan dastur ishga tushira oladigan har kim qila oladi, xuddi ma’lumotlar bazasi faylini nusxalay olgani kabi: Windows hisob qaydnomasini va diskni himoya qiling (12-bo‘lim).
+
+### 11.2 Xuddi shu ishlar API orqali
+
+Klinika kompyuteridan (PowerShell ko‘rsatilgan, `curl` xuddi shunday ishlaydi):
 
 ```powershell
 # 1. admin sifatida kirish → token
@@ -344,19 +377,22 @@ $r = Invoke-RestMethod -Method Post http://127.0.0.1:8000/auth/login -ContentTyp
      -Body '{"username":"admin","password":"<administrator paroli>"}'
 $h = @{ Authorization = "Bearer $($r.access_token)" }
 
-# 2. rentgenolog shifokor yaratish (rollar: radiologist | technician | admin)
+# 2. rentgenolog yaratish (rollar: radiologist | technician | admin);
+#    birinchi kirishda yangi parol so‘ralishi uchun "mustChangePassword":true qo‘shing
 Invoke-RestMethod -Method Post http://127.0.0.1:8000/auth/register -Headers $h -ContentType application/json `
      -Body '{"username":"karimova","password":"<vaqtinchalik parol>","fullName":"Karimova N. A.","role":"radiologist"}'
 
-# 3. foydalanuvchilar ro‘yxati / audit jurnalini o‘qish
+# 3. hisob qaydnomalari ro‘yxati; bittasini faolsizlantirish; vaqtinchalik parol berish (<id> ro‘yxatdan olinadi)
 Invoke-RestMethod http://127.0.0.1:8000/auth/users -Headers $h
-Invoke-RestMethod "http://127.0.0.1:8000/audit/log?limit=200" -Headers $h
+Invoke-RestMethod -Method Put http://127.0.0.1:8000/auth/users/<id> -Headers $h -ContentType application/json `
+     -Body '{"active":false}'
+Invoke-RestMethod -Method Post http://127.0.0.1:8000/auth/users/<id>/reset_password -Headers $h `
+     -ContentType application/json -Body '{"new_password":"<vaqtinchalik parol>"}'
 
-# 4. audit jurnali xesh zanjirini tekshirish (ok: true kutiladi)
+# 4. audit jurnali; uning xesh zanjirini tekshirish (ok: true kutiladi)
+Invoke-RestMethod "http://127.0.0.1:8000/audit/log?limit=200" -Headers $h
 Invoke-RestMethod http://127.0.0.1:8000/audit/verify -Headers $h
 ```
-
-Har bir shifokorga shaxsiy hisob qaydnomasi bering — hisobotdagi imzo bu uni imzolagan hisob qaydnomasi. Parollar bcrypt xeshlari sifatida saqlanadi; API ularni qaytarib ko‘rsata olmaydi.
 
 ---
 
@@ -370,7 +406,7 @@ Har bir shifokorga shaxsiy hisob qaydnomasi bering — hisobotdagi imzo bu uni i
 - Tasdiqlanmagan (pending) detektorlar standart holatda o‘chiq (5.5-band); bu sozlamaning har bir o‘zgarishi audit jurnaliga yoziladi. Diagnostika zip fayli (10-band) bemor ma’lumotlari, kalitlar va litsenziya faylini o‘z ichiga olmaydi.
 - Imzolangan hisobotlar sezilmas o‘zgartirishdan himoyalangan (matn SHA-256 si, imzolagan shaxs, vaqt, model identifikatori, audit yozuvi), audit jurnali esa `GET /audit/verify` bilan tekshiriladigan xesh zanjiri (7-band) — lekin baza faylining o‘zini diskka kirish huquqi bo‘lgan har kim tahrirlashi mumkin; hisob qaydnomasi va diskni himoya qiling.
 - Yuklangan fayllar diskda hech qachon mijoz fayl nomlari bilan saqlanmaydi; vaqtinchalik fayllar tahlildan keyin o‘chiriladi.
-- Har bir foydalanuvchiga shaxsiy hisob qaydnomasi bering, ishdan ketgan xodimlarning hisob qaydnomalarini o‘chiring va bir martalik administrator parolini umumiy hujjatlarda saqlamang.
+- Har bir foydalanuvchiga shaxsiy hisob qaydnomasi bering, ishdan ketgan xodimlarning hisob qaydnomalarini faolsizlantiring (*Sozlamalar → Hisob qaydnomalari*, 11-bo‘lim), ikkita administrator hisob qaydnomasini saqlang va bir martalik administrator parolini umumiy hujjatlarda saqlamang.
 
 ---
 
@@ -380,9 +416,9 @@ Har bir shifokorga shaxsiy hisob qaydnomasi bering — hisobotdagi imzo bu uni i
 
 ### 13.1 Yig‘ishni ishga tushirish va o‘rnatuvchini olish
 
-1. GitHub → **Actions** → **Build installers** → **Run workflow** (istalgan branch) — yoki `v1.1.0` ko‘rinishidagi teg yuboring; teg bo‘yicha yig‘ishlar o‘rnatuvchilarni qo‘shimcha ravishda GitHub Release *qoralamasiga* biriktiradi (inson uni nashr qilmaguncha u qoralama bo‘lib qoladi). *Run workflow* ning bitta parametri bor — `include_validated_model` (standart holatda belgilangan): **klinika variantini** (3-band) yig‘ish uchun belgini olib tashlang — *Restore validated triage model* qadami o‘tkazib yuboriladi va topshiriq xulosasi buni aytadi. Teg bo‘yicha yig‘ishlar har doim modelni o‘z ichiga oladi: `v*` tegida tiklash `--require` bilan ishga tushadi, shuning uchun model yo‘qligi modelsiz o‘rnatuvchi yaratmaydi, balki yig‘ishni xato bilan to‘xtatadi.
+1. GitHub → **Actions** → **Build installers** → **Run workflow** (istalgan branch) — yoki `v1.2.0` ko‘rinishidagi teg yuboring; teg bo‘yicha yig‘ishlar o‘rnatuvchilarni qo‘shimcha ravishda GitHub Release *qoralamasiga* biriktiradi (inson uni nashr qilmaguncha u qoralama bo‘lib qoladi). *Run workflow* ning bitta parametri bor — `include_validated_model` (standart holatda belgilangan): **klinika variantini** (3-band) yig‘ish uchun belgini olib tashlang — *Restore validated triage model* qadami o‘tkazib yuboriladi va topshiriq xulosasi buni aytadi. Teg bo‘yicha yig‘ishlar har doim modelni o‘z ichiga oladi: `v*` tegida tiklash `--require` bilan ishga tushadi, shuning uchun model yo‘qligi modelsiz o‘rnatuvchi yaratmaydi, balki yig‘ishni xato bilan to‘xtatadi.
 2. *Windows installer (NSIS x64)* topshirig‘i tugashini kuting (bu uzoq davom etadi: faqat CPU uchun PyTorch 2.11.0 / torchvision 0.26.0 bilan Python bog‘liqliklari, PyInstaller, modellar, o‘rnatuvchini siqish).
-3. O‘rnatuvchi qayerda paydo bo‘lishi uning ichida validatsiyadan o‘tgan model bor-yo‘qligiga bog‘liq: repozitoriy ochiq, ish jarayoni artefaktini esa GitHub ga kirgan istalgan foydalanuvchi yuklab olishi mumkin. **To‘liq variant:** faqat `v*` tegi bo‘yicha yig‘ishdan — u shu tegning GitHub Release *qoralamasiga* biriktiriladi (**Releases** → qoralama → `Sentinel Medical AI Setup 1.1.0.exe`; qoralamani faqat repozitoriyga yozish huquqi bor foydalanuvchilar ko‘radi; bu ochiq repozitoriyning nashr qilingan relizini esa istalgan kishi yuklab olishi mumkin, shuning uchun ichida to‘liq o‘rnatuvchi qolgan qoralamani nashr qilmang). Relizi allaqachon nashr qilingan tegning ish jarayonini qayta ishga tushirish (yoki shu tegda *Run workflow*) hech narsa yuklamaydi va xato bilan tugaydi: to‘liq o‘rnatuvchi faqat reliz *qoralamasiga* tushadi — uni yangi `v*` tegi bilan yig‘ing. U hech qachon ish jarayoni artefakti sifatida yuklanmaydi: branch da `include_validated_model` belgilangan holda *Run workflow* — bu mashq (yig‘ish va tutun testi bajariladi, hech narsa yuklanmaydi, topshiriq xulosasi buni aytadi). **Klinika varianti:** ishga tushirish sahifasida **Artifacts** → `sentinel-windows-x64-NO-VALIDATED-MODEL` — ichida `Sentinel Medical AI Setup 1.1.0.exe` fayli bo‘lgan zip-arxiv (electron-builder uni `desktop-app/release/` papkasiga yozadi). Artefaktlar faqat **1 kun** saqlanadi (`retention-days: 1`): o‘rnatuvchini yig‘ishdan so‘ng darhol yuklab oling va reliz hujjatlari bilan birga saqlang.
+3. O‘rnatuvchi qayerda paydo bo‘lishi uning ichida validatsiyadan o‘tgan model bor-yo‘qligiga bog‘liq: repozitoriy ochiq, ish jarayoni artefaktini esa GitHub ga kirgan istalgan foydalanuvchi yuklab olishi mumkin. **To‘liq variant:** faqat `v*` tegi bo‘yicha yig‘ishdan — u shu tegning GitHub Release *qoralamasiga* biriktiriladi (**Releases** → qoralama → `Sentinel Medical AI Setup 1.2.0.exe`; qoralamani faqat repozitoriyga yozish huquqi bor foydalanuvchilar ko‘radi; bu ochiq repozitoriyning nashr qilingan relizini esa istalgan kishi yuklab olishi mumkin, shuning uchun ichida to‘liq o‘rnatuvchi qolgan qoralamani nashr qilmang). Relizi allaqachon nashr qilingan tegning ish jarayonini qayta ishga tushirish (yoki shu tegda *Run workflow*) hech narsa yuklamaydi va xato bilan tugaydi: to‘liq o‘rnatuvchi faqat reliz *qoralamasiga* tushadi — uni yangi `v*` tegi bilan yig‘ing. U hech qachon ish jarayoni artefakti sifatida yuklanmaydi: branch da `include_validated_model` belgilangan holda *Run workflow* — bu mashq (yig‘ish va tutun testi bajariladi, hech narsa yuklanmaydi, topshiriq xulosasi buni aytadi). **Klinika varianti:** ishga tushirish sahifasida **Artifacts** → `sentinel-windows-x64-NO-VALIDATED-MODEL` — ichida `Sentinel Medical AI Setup 1.2.0.exe` fayli bo‘lgan zip-arxiv (electron-builder uni `desktop-app/release/` papkasiga yozadi). Artefaktlar faqat **1 kun** saqlanadi (`retention-days: 1`): o‘rnatuvchini yig‘ishdan so‘ng darhol yuklab oling va reliz hujjatlari bilan birga saqlang.
 4. Validatsiyadan o‘tgan modelsiz artefakt `sentinel-windows-x64-NO-VALIDATED-MODEL` deb nomlanadi. Agar uni ataylab yig‘gan bo‘lsangiz (`include_validated_model` belgilanmagan), bu **klinika varianti**: uni faqat aniq kompyuter uchun model paketi va litsenziya bilan birga bering (5.4-band, `docs/vendor_provisioning_ru.md`). Agar branch dagi yig‘ishdan to‘liq variantni kutgan bo‘lsangiz, `MODEL_BUNDLE_TOKEN` siri yo‘q yoki modellar repozitoriysini o‘qiy olmaydi (13.2) — bunday o‘rnatish paket import qilinmaguncha `/health` → `"status": "degraded"` deb xabar beradi. `v*` tegi bo‘yicha yig‘ish bu holda xato bilan tugaydi.
 
 ### 13.2 Sirlar: validatsiyadan o‘tgan model va kod imzosi
