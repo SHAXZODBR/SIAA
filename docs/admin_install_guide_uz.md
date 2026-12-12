@@ -2,7 +2,7 @@
 
 # SIAA — Sentinel Medical AI · O‘rnatish va ma’muriy boshqaruv qo‘llanmasi (kasalxona IT xizmati)
 
-Versiya 1.1.0 · Hujjat tahriri 2026-11
+Versiya 1.1.0 · Hujjat tahriri 2026-12
 
 Ushbu qo‘llanma klinikaning IT administratori uchun mo‘ljallangan. Rentgenolog shifokorlar uchun qo‘llanma — `user_manual_uz.md`.
 
@@ -149,10 +149,11 @@ Olingan papkani saqlang (USB tashuvchi va klinikaning zaxira nusxalari bilan bir
 
 ### 5.5 Tasdiqlanmagan (pending) detektorlar — standart holatda o‘chiq
 
-Ommaviy *bosh miya o‘smasi* klassifikatori **tasdiqlash kutilmoqda** holatida va mahalliy tomograflarda o‘smalarni ortiqcha belgilaydi. Shu sababli 1.1.0 versiyasidan boshlab kasalxona yig‘ilmalari **pending holatidagi detektorlarni ishga tushirmaydi**; shifokorlar faqat tasdiqlangan *tekshiruv triaji* natijasini ko‘radi. Eksperimental detektorlar butun tekshiruv tahlilida hech qachon ishga tushirilmaydi.
+Ommaviy *bosh miya o‘smasi* klassifikatori **tasdiqlash kutilmoqda** holatida va mahalliy tomograflarda o‘smalarni ortiqcha belgilaydi. Shu sababli 1.1.0 versiyasidan boshlab kasalxona yig‘ilmalari **pending holatidagi detektorlarni ishga tushirmaydi**; shifokorlar faqat tasdiqlangan *tekshiruv triaji* natijasini ko‘radi. Eksperimental detektorlar butun tekshiruv tahlilida hech qachon ishga tushirilmaydi. Pending detektorlar ikkita: o‘sma klassifikatori va *diffuziya cheklanishi* qoidasi — u diffuziya tasvirlarida ehtimoliy yangi infarktni kontur va hajm bilan belgilaydi (o‘qitilgan model emas, qoida; dastlabki mahalliy raqamlari mo‘ljallangan foydalanish bayonotida keltirilgan; tasdiqlanmagan).
 
 - Kalit: *Sozlamalar → AI modellari → Tasdiqlanmagan (pending) detektorlarni ko‘rsatish* (faqat administratorlar). O‘zgarish qayta ishga tushirishsiz keyingi tahlildan kuchga kiradi, `<ma’lumotlar papkasi>\settings.json` ga saqlanadi va audit jurnaliga yoziladi (kim, qachon, eski → yangi qiymat). Kalit yoqilgan paytda AI modellari sahifasida ogohlantiruvchi belgi ko‘rinadi. API: administrator tokeni bilan `GET` / `PUT /settings/ai`; `/health` → `ai_settings` joriy qiymatni va uning manbasini (`file`, `env` yoki `default`) ko‘rsatadi.
 - Boshlang‘ich qiymatni `SENTINEL_SHOW_PENDING_DETECTORS` (9-band) bilan berish mumkin; ilovada saqlangan qiymat ustun turadi.
+- Tugma yoqilganda qaysi pending detektorlar ishga tushishini o‘rnatma uchun `SENTINEL_PENDING_DETECTORS` (9-band) o‘zgaruvchisi — detektor kalitlari ro‘yxati: `restricted_diffusion`, `tumor_class` — bilan cheklash mumkin. Diffuziya cheklanishi qoidasini pilotda sinash uchun uni `restricted_diffusion` qilib qo‘ying, shunda ortiqcha belgilaydigan o‘sma klassifikatori o‘chiq qoladi. O‘zgaruvchi berilmagan bo‘lsa, ikkalasi ham ishga tushadi.
 - Uni faqat klinikaning klinik rahbari yozma rozilik bergandan keyin yoqing (masalan, pilot davomida tadqiqot taqqoslashi uchun) va shifokorlarni ogohlantiring.
 - Ushbu relizda **bosh KT** uchun tasdiqlangan detektor yo‘q: kalit o‘chiq bo‘lsa, bosh KT tekshiruvi ish ro‘yxatiga qabul qilinadi, lekin *Ko‘rib chiqish kerak* holati va u uchun tasdiqlangan AI detektori yo‘qligi haqidagi izoh bilan qaytariladi — rentgenolog uni odatdagidek o‘qiydi. Kalit yoqilgan bo‘lsa, ommaviy qon quyilishi klassifikatori ishga tushadi va uning natijasi *tasdiqlash kutilmoqda* deb belgilanadi.
 
@@ -278,6 +279,7 @@ Server jarayoni uchun beriladi (yig‘ilgan distributivda ish stoli qobig‘i `S
 | `SENTINEL_MODEL_KEY_HEX` | berilmagan: kalit litsenziyadagi `model_key_secret` dan, aks holda `model_key.bin` dan (+ kompyuter barmoq izi) | Shifrlangan model og‘irliklari uchun xom AES kaliti; boshqa ikkala manbadan ustun (faqat yetkazib beruvchi uchun; 8.3-band) |
 | `SENTINEL_ENCRYPT_MODELS_AT_REST` | o‘rnatilgan Windows/macOS ilovasida `1` (qobiq o‘rnatadi), aks holda `0` yoki berilmagan | `1` = ishga tushirishda xususiy modellarning ochiq og‘irliklarini joyida shifrlash (o‘chirishdan oldin tekshirish, xatoda orqaga qaytarish; 8.3-band). `SENTINEL_DEV_INSECURE=1` bilan va macOS `.app` paketi ichida e’tiborga olinmaydi. Qo‘lda bermang. |
 | `SENTINEL_SHOW_PENDING_DETECTORS` | kasalxona yig‘ilmalarida (`SENTINEL_HOSPITAL_BUILD=1`) `0`, aks holda `1` | *Tasdiqlanmagan (pending) detektorlarni ko‘rsatish* ning boshlang‘ich qiymati (5.5-band); `1` pending detektorlarni, masalan ommaviy o‘sma klassifikatorini ishga tushiradi. *Sozlamalar → AI modellari* da saqlangan qiymat (`settings.json`) ustun turadi. |
+| `SENTINEL_PENDING_DETECTORS` | berilmagan (barcha pending detektorlar) | *Tasdiqlanmagan (pending) detektorlarni ko‘rsatish* yoqilganda ushbu o‘rnatma ishga tushiradigan bosh miya pending detektorlari kalitlari, vergul bilan: `restricted_diffusion`, `tumor_class` (5.5-band). Qolganlari hech qachon ishga tushirilmaydi. O‘zgaruvchining o‘zi birorta pending detektorni yoqmaydi. |
 | `SENTINEL_MODEL_DIR_OVERRIDE_<KEY>` | berilmagan | Bitta detektorni boshqa papkaga yo‘naltirish (faqat yetkazib beruvchining A/B sinovlari) |
 | `SENTINEL_DEFAULT_LANG` | `ru` | Ixtiyoriy papka kuzatuvchisi uchun hisobot tili |
 | `OLLAMA_KEEP_ALIVE` (Ollama ning o‘z o‘zgaruvchisi) | — | masalan `24h` — Gemma ni xotirada ushlab turadi, kunning birinchi hisoboti sekin bo‘lmasligi uchun |

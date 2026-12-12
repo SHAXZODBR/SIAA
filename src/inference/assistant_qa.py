@@ -239,6 +239,8 @@ def _is_triage(f: dict) -> bool:
 
 
 def _score(f: dict, t: dict) -> str:
+    if str(f.get('score_kind') or '').strip().lower() == 'rule':
+        return ''          # a rule's 1.0 means "a region was found", not a model score
     try:
         c = float(f.get('confidence'))
     except (TypeError, ValueError):

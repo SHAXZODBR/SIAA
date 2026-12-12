@@ -45,6 +45,24 @@ export interface Finding {
   sequenceUsed: string | null;
   heatmapBase64: string;
   location: string;
+  /** The slice the finding lies on, as the detector saw it (PNG data-URI). Only a detector
+   *  that localises sends one; heatmapBase64 is then the outline, a layer of the same size. */
+  imageBase64?: string;
+  /** Numbers of a measuring detector (today: the restricted-diffusion rule). */
+  measurements?: FindingMeasurements | null;
+  /** 'rule' = `confidence` is 1 / 0 (found / not found), not a probability: never show it as %. */
+  scoreKind?: 'rule' | null;
+}
+
+export interface FindingMeasurements {
+  volumeMl: number | null;        // the largest region
+  totalVolumeMl: number | null;   // all regions together
+  nRegions: number | null;
+  maxDiameterMm: number | null;   // largest size of the largest region in its slice
+  adcMean: number | null;         // 10^-6 mm2/s
+  sliceIndex: number | null;      // 1-based, counted from the lowest slice
+  sliceCount: number | null;
+  imageNumber: number | null;     // the scanner's own number of that DWI image
 }
 
 export interface ModelIdentity {

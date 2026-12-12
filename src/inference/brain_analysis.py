@@ -24,6 +24,14 @@
   This module deliberately ROUTES the right sequence to the right detector
   (T1ce/T1 axial for tumor, T1 for atrophy) and GATES non-brain studies out —
   reusing the fixes in brain_mri_preprocessor.py.
+
+  One detector is not a trained model: 'restricted_diffusion' is a rule on the
+  trace DWI and the ADC map (src/inference/dwi_lesion.py). It is the first one
+  that names a finding, shows its place (slice + outline) and measures it
+  (volume, diameter). It reads the study's original files itself
+  (src/pipeline/diffusion_series.py), because it needs the b-value, the slice
+  positions and the ADC in physical units, none of which the z-scored
+  per-sequence volumes of BrainStudy keep.
 ================================================================================
 """
 from __future__ import annotations
@@ -47,6 +55,7 @@ BRAIN_FINDING_CATALOG = [
     # key              human label                       status         model wired?
     ('tumor_class',    'Brain tumor (glioma/meningioma/pituitary)', 'pending',      True),
     ('tumor_seg_3d',   'Tumor segmentation + volume (3D BraTS)',    'pending',      True),
+    ('restricted_diffusion', 'Restricted diffusion — recent infarct suspected (DWI + ADC rule)', 'pending', True),
     ('stroke',         'Ischemic stroke staging (DWI)',             'experimental', True),
     ('atrophy',        'Cerebral atrophy / dementia pattern',       'experimental', True),
     # --- roadmap: a loadable model exists but isn't wired yet (see
@@ -192,12 +201,72 @@ def _interpret_stroke(probs: dict) -> list[dict]:
     return [{'positive': True, 'label': pretty, 'class': top, 'confidence': float(conf)}]
 
 
+RESTRICTED_DIFFUSION_KEY = 'restricted_diffusion'
+RESTRICTED_DIFFUSION_SEQUENCE = 'DWI+ADC'
+
+
+def run_restricted_diffusion(file_paths: list, rule=None) -> dict:
+    """The DWI + ADC rule over one study. Returns {'finding': dict | None, 'note': str}.
+
+    finding is None when the rule could not run (no usable diffusion pair, or the
+    input is outside what the rule was measured on): `note` then says why, and the
+    detector does not count as run. A run without a region gives an explicitly
+    NEGATIVE finding that never reads as "no infarct".
+
+    The rule has no probability: 'confidence' is 1.0 (a region was found) or 0.0,
+    and 'score_kind' = 'rule' tells every consumer not to print it as a percentage.
+    """
+    from src.pipeline.diffusion_series import load_diffusion_pair
+    from src.inference import dwi_lesion
+
+    detect = rule or dwi_lesion.detect_arrays
+    pair = load_diffusion_pair([Path(p) for p in file_paths])
+    if not pair.ok:
+        return {'finding': None, 'note': f'Restricted-diffusion rule not run: {pair.reason}.'}
+    res = detect(pair.dwi, pair.adc, pair.z_dwi, pair.z_adc)
+    if not res.ok:
+        return {'finding': None, 'note': f'Restricted-diffusion rule not run: {res.reason}.'}
+    base = {
+        'detector': RESTRICTED_DIFFUSION_KEY,
+        'status': 'pending',
+        'sequence_used': RESTRICTED_DIFFUSION_SEQUENCE,
+        'score_kind': 'rule',
+    }
+    note = ''
+    factor = pair.info.get('adc_unit_factor', 1.0)
+    if factor != 1.0:
+        note = (f'Restricted-diffusion rule: the ADC map was rescaled by {factor:g} to reach physical units; '
+                f'this file format has not been validated.')
+    if not res.positive:
+        return {'note': note, 'finding': {
+            **base, 'positive': False, 'confidence': 0.0, 'class_name': 'no_restricted_diffusion',
+            'finding': (f'No region of restricted diffusion of {dwi_lesion.RULE["MIN_ML"]:.1f} ml or more '
+                        f'(DWI + ADC rule; does not exclude a recent infarct)'),
+        }}
+    m = dwi_lesion.measurements(res, pair.image_numbers)
+    image, outline = dwi_lesion.display_layers(pair.dwi, res)
+    more = f', {m["n_regions"]} regions, {m["total_volume_ml"]:.1f} ml in all' if m['n_regions'] > 1 else ''
+    return {'note': note, 'finding': {
+        **base, 'positive': True, 'confidence': 1.0, 'class_name': 'restricted_diffusion',
+        'finding': (f'Restricted diffusion — recent infarct suspected: {m["volume_ml"]:.1f} ml, '
+                    f'{m["max_diameter_mm"]:.0f} mm across{more} (DWI + ADC rule)'),
+        'measurements': m,
+        'image_base64': image,       # the DWI slice of the largest region, as the rule saw it
+        'heatmap_base64': outline,   # the outline as a separate transparent layer of the same size
+    }}
+
+
 DETECTORS = [
     # Local Uzbek-trained triage — the only detector validated on local data
     # (study-level sens / spec on held-out patients: src/inference/validated_metrics.py).
     # Runs the SAME 5-central-slice mean protocol it was validated with.
     Detector('triage', 'Study triage — normal vs abnormal (local)', 'validated', 'brain_triage',
              ('T1ce', 'T1', 'T2', 'FLAIR'), _interpret_triage),
+    # A rule, not a model (dwi_lesion.py): names the finding, outlines it and measures it.
+    # Evidence on local studies exists (14 of 16 recent infarcts, 9.5 % false alarms) but it is
+    # not a locked, radiologist-confirmed set: 'pending', off by default.
+    Detector(RESTRICTED_DIFFUSION_KEY, 'Restricted diffusion (DWI + ADC rule)', 'pending',
+             'brain_restricted_diffusion', ('DWI', 'ADC'), lambda probs: []),
     Detector('tumor_class', 'Brain tumor', 'pending', 'brain_tumor_class',
              ('T1ce', 'T1', 'T2', 'FLAIR'), _interpret_tumor),
     # Stroke wants diffusion (DWI), then ADC/FLAIR. Skipped automatically until
@@ -236,8 +305,12 @@ def _triage_not_validated_reason() -> str:
 
 def analyze_brain_study(file_paths: list, device: str = 'cpu',
                         include_experimental: bool = True, *,
-                        detector_statuses: Optional[set[str]] = None) -> dict:
+                        detector_statuses: Optional[set[str]] = None,
+                        skip_detectors: Optional[set[str]] = None) -> dict:
     """Run the brain detector panel over one study.
+
+    skip_detectors: detector keys that are not part of this installation's panel
+    (the server's SENTINEL_PENDING_DETECTORS allow-list): never run, never loaded.
 
     detector_statuses: when not None, only detectors whose STATIC status
     (Detector.status: validated / pending / experimental) is in the set are
@@ -274,6 +347,9 @@ def analyze_brain_study(file_paths: list, device: str = 'cpu',
         if allowed is not None and det.status not in allowed:
             logger.debug(f"Detector {det.key} not run: status '{det.status}' is switched off")
             continue
+        if skip_detectors and det.key in skip_detectors:
+            logger.debug(f"Detector {det.key} not run: not part of this installation's panel")
+            continue
         entry = get_model(det.model_key, device=device)
         if not entry or not entry.get('available'):
             why = (entry or {}).get('reason', '') or 'model not loaded'
@@ -281,6 +357,19 @@ def analyze_brain_study(file_paths: list, device: str = 'cpu',
             if det.status != 'experimental':
                 # the server returns a not-analysed result when nothing ran; say why
                 notes.append(f'{det.label} detector not run: model unavailable ({why}).')
+            continue
+        if det.key == RESTRICTED_DIFFUSION_KEY:
+            try:
+                out = run_restricted_diffusion(file_paths, entry.get('predictor'))
+            except Exception as e:
+                logger.warning(f"Detector {det.key} failed: {e}")
+                notes.append(f'{det.label} detector not run: analysis failed ({type(e).__name__}).')
+                continue
+            if out.get('note'):
+                notes.append(out['note'])
+            if out.get('finding'):
+                detectors_run.append(det.key)
+                findings.append(out['finding'])
             continue
         if det.key == 'triage':
             # the validated protocol only: an axial series with usable slices (the SAME rule

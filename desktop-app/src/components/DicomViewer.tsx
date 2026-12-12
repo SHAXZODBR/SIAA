@@ -1,10 +1,11 @@
 import React, { useRef, useEffect, useState, useCallback } from 'react';
 import { useAppStore } from '../store/appStore';
-import type { Finding, Study, AIResult, Lang } from '../types';
+import type { Study, AIResult, Lang } from '../types';
 import { DEMO_MODE, DEMO_STUDIES, getDemoResultForStudy } from '../services/demoData';
 import { translateFinding, statusWord } from '../services/findingTranslations';
 import { translate, useT, formatDate } from '../i18n';
 import { PRODUCT_NAME } from '../services/appInfo';
+import { pickOverlayFinding, isRuleScore, measurementLine } from '../services/findingMeasure';
 
 /**
  * DICOM preview viewer.
@@ -13,6 +14,11 @@ import { PRODUCT_NAME } from '../services/appInfo';
  * it, the REAL per-finding heatmap (heatmap_base64) when one exists. Nothing is
  * synthesised: no fake anatomy, no bounding boxes guessed from text, no pixel
  * probe, no px/mm scale. Demo drawings exist only in VITE_DEMO_MODE builds.
+ *
+ * A finding that the server localised brings its OWN slice (image_base64, e.g.
+ * the DWI slice of a restricted-diffusion region) and its outline as a layer of
+ * the same size. Such a finding is shown on its own slice: an outline is never
+ * drawn over the study preview, which is another slice of another sequence.
  */
 export default function DicomViewer() {
   const canvasRef = useRef<HTMLCanvasElement>(null);
@@ -99,7 +105,12 @@ export default function DicomViewer() {
     ctx.filter = `contrast(${contrast}) brightness(${1 + brightness}) ${invert ? 'invert(1)' : ''}`;
 
     const previewImg = result?.previewBase64 ? getImage(result.previewBase64) : null;
-    if (previewImg) {
+    // the finding on show brings its own slice → that slice is the picture, not the study preview
+    const ownSlice = result ? pickOverlayFinding(result.findings, selectedFinding, showHeatmap) : null;
+    const ownImg = ownSlice?.imageBase64 ? getImage(ownSlice.imageBase64) : null;
+    if (ownImg) {
+      drawScanImage(ctx, w, h, ownImg);
+    } else if (previewImg) {
       drawScanImage(ctx, w, h, previewImg);
     } else if (DEMO_MODE && selStudy && selStudy.id.startsWith('demo-')) {
       drawDemoPlaceholder(ctx, w, h, lang);
@@ -115,7 +126,7 @@ export default function DicomViewer() {
 
     // Real metadata overlays (not affected by transform)
     drawCornerOverlays(ctx, w, h, selStudy, result, lang);
-  }, [selectedStudyId, studies, aiResults, imgTick, viewerZoom, panOffset, rotation, invert, windowLevel, lang]);
+  }, [selectedStudyId, studies, aiResults, imgTick, viewerZoom, panOffset, rotation, invert, windowLevel, lang, showHeatmap, selectedFinding]);
 
   // ===== Overlay Rendering (real AI heatmaps + measurements) =====
   useEffect(() => {
@@ -142,25 +153,48 @@ export default function DicomViewer() {
       return;
     }
 
-    const heatFinding = pickHeatmapFinding(result.findings, selectedFinding, showHeatmap);
+    const heatFinding = pickOverlayFinding(result.findings, selectedFinding, showHeatmap);
     const previewImg = result.previewBase64 ? getImage(result.previewBase64) : null;
     const heatImg = heatFinding ? getImage(heatFinding.heatmapBase64) : null;
+    // a localised finding is drawn on its own slice (same size as its outline layer)
+    const wantsOwn = !!heatFinding?.imageBase64;
+    const ownImg = wantsOwn && heatFinding ? getImage(heatFinding.imageBase64 || '') : null;
 
-    if (heatFinding && heatImg) {
+    if (heatFinding && heatImg && (!wantsOwn || ownImg)) {
       ctx.save();
       ctx.translate(w / 2 + panOffset.x, h / 2 + panOffset.y);
       ctx.scale(viewerZoom, viewerZoom);
       ctx.rotate((rotation * Math.PI) / 180);
       ctx.translate(-w / 2, -h / 2);
-      // Align the heatmap to the preview rectangle (same fit), or fit it on its own.
-      const rect = fitRect(w, h, previewImg || heatImg);
-      ctx.globalAlpha = 0.45;
+      // Align the layer to the picture under it (same fit), or fit it on its own.
+      const rect = fitRect(w, h, ownImg || previewImg || heatImg);
+      ctx.globalAlpha = wantsOwn ? 1 : 0.45;   // an outline is a thin line: drawn solid; a heat map is blended
       ctx.drawImage(heatImg, rect.x, rect.y, rect.w, rect.h);
       ctx.globalAlpha = 1;
       ctx.restore();
 
-      // Label — which finding / detector status this heatmap belongs to
-      const label = `${translateFinding(heatFinding.className, lang)} · ${statusWord(heatFinding.status, lang)} · ${Math.round(heatFinding.confidence * 100)}%`;
+      // Label — which finding / detector status this layer belongs to. A rule has no score:
+      // its label carries what it measured instead of a percentage.
+      const tr = (key: Parameters<typeof translate>[1], vars?: Record<string, string | number>) => translate(lang, key, vars);
+      const tail = isRuleScore(heatFinding)
+        ? measurementLine(heatFinding.measurements, lang, tr)
+        : `${Math.round(heatFinding.confidence * 100)}%`;
+      const label = isRuleScore(heatFinding) && tail
+        ? tail                                    // short: the long name is on the card and would run into the model list
+        : [translateFinding(heatFinding.className, lang), statusWord(heatFinding.status, lang), tail].filter(Boolean).join(' · ');
+      if (wantsOwn) {
+        // what the picture is: not the study preview but the slice of this finding
+        const cap = translate(lang, 'viewer.findingSlice');
+        ctx.font = '500 10px Inter, sans-serif';
+        const cw = ctx.measureText(cap).width + 14;
+        ctx.fillStyle = 'rgba(15, 23, 42, 0.85)';
+        roundRect(ctx, 8, h - 60, cw, 20, 4);
+        ctx.fill();
+        ctx.fillStyle = '#cbd5e1';
+        ctx.textAlign = 'left';
+        ctx.textBaseline = 'middle';
+        ctx.fillText(cap, 15, h - 50);
+      }
       ctx.font = '600 11px Inter, sans-serif';
       const tw = ctx.measureText(label).width + 14;
       ctx.fillStyle = 'rgba(15, 23, 42, 0.85)';
@@ -294,17 +328,7 @@ function AIStatusBadge({ result }: { result: AIResult | null; lang: Lang }) {
   );
 }
 
-// ===== Selection of the heatmap to show =====
-function pickHeatmapFinding(findings: Finding[], selected: Finding | null, showHeatmap: boolean): Finding | null {
-  if (!showHeatmap) return null;
-  if (selected) {
-    const match = findings.find((f) => f.className === selected.className && f.detector === selected.detector);
-    return match && match.heatmapBase64 ? match : null;
-  }
-  const candidates = findings.filter((f) => f.positive && f.heatmapBase64);
-  if (candidates.length === 0) return null;
-  return candidates.reduce((a, b) => (b.confidence > a.confidence ? b : a));
-}
+// (which finding's layer is shown: services/findingMeasure.ts → pickOverlayFinding)
 
 // ===== Drawing Functions =====
 

@@ -15,6 +15,9 @@
                     intraparenchymal / intraventricular (head CT)
       Dementia    → Very_Mild / Mild / Moderate / Non_Demented
       Tumor seg   → enhancing_tumor / necrotic_core / edema (BraTS classes)
+      Diffusion   → restricted_diffusion / no_restricted_diffusion (the DWI + ADC
+                    rule, src/inference/dwi_lesion.py): the only finding that
+                    carries measurements (volume, largest diameter, slice)
 
   WORDING RULES (finish-line contract, decision D4)
     * The report tells the truth about what the model did. Public (unvalidated)
@@ -220,6 +223,135 @@ DEMENTIA_DESCRIPTIONS['Non_Demented'] = {
 
 
 # ---------------------------------------------------------------------------
+# RESTRICTED DIFFUSION (the DWI + ADC rule — names, places and measures)
+# ---------------------------------------------------------------------------
+# The sentence says what the rule did: it marked a region where the DWI is bright and
+# the ADC is low, and it gives the numbers it measured. It does not call the region an
+# infarct: restricted diffusion has other causes, and neither the place nor the size
+# has been confirmed by a radiologist.
+
+RESTRICTED_DIFFUSION_CLASS = 'restricted_diffusion'
+NO_RESTRICTED_DIFFUSION_CLASS = 'no_restricted_diffusion'
+
+_RD_WHO = {
+    True:  {'ru': 'Правило диффузии (ДВИ и карта ИКД)',
+            'uz': 'Diffuziya qoidasi (DWI va ADC xaritasi)',
+            'en': 'The diffusion rule (DWI and ADC map)'},
+    False: {'ru': 'Правило диффузии (ДВИ и карта ИКД; не валидировано на подтверждённой выборке)',
+            'uz': "Diffuziya qoidasi (DWI va ADC xaritasi; tasdiqlangan tanlamada validatsiya qilinmagan)",
+            'en': 'The diffusion rule (DWI and ADC map; not validated on a confirmed set)'},
+}
+_RD_MARKED = {
+    'ru': ' отметило область ограничения диффузии',
+    'uz': ' diffuziya cheklangan sohani belgiladi',
+    'en': ' marked a region of restricted diffusion',
+}
+_RD_SIZE = {
+    'ru': 'объём около {vol} мл, наибольший размер в плоскости среза около {diam} мм',
+    'uz': "hajmi taxminan {vol} ml, kesim tekisligidagi eng katta o'lchami taxminan {diam} mm",
+    'en': 'about {vol} ml, about {diam} mm across in the slice plane',
+}
+_RD_IMAGE = {
+    'ru': 'изображение ДВИ № {img}',
+    'uz': 'DWI tasviri № {img}',
+    'en': 'DWI image No. {img}',
+}
+_RD_SLICE = {
+    'ru': 'срез {k} из {n} (счёт снизу)',
+    'uz': "{n} tadan {k}-kesim (pastdan sanalganda)",
+    'en': 'slice {k} of {n} (counted from below)',
+}
+_RD_MORE = {
+    'ru': ' Всего отмечено областей: {n}, суммарный объём около {total} мл.',
+    'uz': " Jami {n} ta soha belgilandi, umumiy hajmi taxminan {total} ml.",
+    'en': ' In all {n} regions were marked, about {total} ml together.',
+}
+_RD_MEANING = {
+    'ru': (' Такая область может соответствовать ишемическому инфаркту в острой или подострой стадии; '
+           'возможны и другие причины. Наличие, локализация и размеры требуют подтверждения рентгенологом.'),
+    'uz': (" Bunday soha o'tkir yoki o'tkir osti bosqichidagi ishemik infarktga mos kelishi mumkin; "
+           "boshqa sabablar ham bo'lishi mumkin. Mavjudligi, joylashuvi va o'lchamlari rentgenolog "
+           "tomonidan tasdiqlanishi kerak."),
+    'en': (' A region like this can correspond to an acute or subacute ischaemic infarct; other causes are '
+           'possible. Its presence, location and size must be confirmed by the radiologist.'),
+}
+_RD_NONE = {
+    'ru': (' не нашло области ограничения диффузии объёмом 0,1 мл и более. Это не исключает острый или '
+           'подострый инфаркт: мелкие очаги и очаги в нижних отделах ствола мозга могут быть пропущены.'),
+    'uz': (" hajmi 0,1 ml va undan katta diffuziya cheklangan sohani topmadi. Bu o'tkir yoki o'tkir osti "
+           "infarktni istisno qilmaydi: mayda o'choqlar va miya ustunining pastki qismidagi o'choqlar "
+           "o'tkazib yuborilishi mumkin."),
+    'en': (' found no region of restricted diffusion of 0.1 ml or more. This does not exclude an acute or '
+           'subacute infarct: small lesions and lesions of the lower brainstem can be missed.'),
+}
+_RD_IMPRESSION = {
+    'ru': 'правило диффузии: ограничение диффузии, подозрение на острый / подострый инфаркт{size}',
+    'uz': "diffuziya qoidasi: diffuziya cheklanishi, o'tkir / o'tkir osti infarktga shubha{size}",
+    'en': 'diffusion rule: restricted diffusion, acute / subacute infarct suspected{size}',
+}
+_RD_IMPRESSION_SIZE = {'ru': ', около {vol} мл', 'uz': ', taxminan {vol} ml', 'en': ', about {vol} ml'}
+
+RECOMMENDATION_INFARCT_CONFIRM = {
+    'ru': ('Приоритетный просмотр рентгенологом для подтверждения или исключения острого / подострого '
+           'инфаркта; при подтверждении — срочная консультация невролога.'),
+    'uz': ("O'tkir / o'tkir osti infarktni tasdiqlash yoki istisno qilish uchun rentgenolog tomonidan "
+           "ustuvor ko'rib chiqish; tasdiqlansa — shoshilinch nevrolog maslahati."),
+    'en': ('Priority radiologist review to confirm or exclude an acute / subacute infarct; '
+           'if confirmed, urgent neurology consultation.'),
+}
+
+
+def _num(value, lang: str, digits: int = 1) -> Optional[str]:
+    """'4.2' / '4,2' (decimal comma in Russian and Uzbek); None when the value is not a number."""
+    try:
+        x = float(value)
+    except (TypeError, ValueError):
+        return None
+    if x != x or x < 0:
+        return None
+    text = f'{x:.{digits}f}'
+    return text.replace('.', ',') if lang in ('ru', 'uz') else text
+
+
+def _int_or_none(value) -> Optional[int]:
+    try:
+        n = int(value)
+    except (TypeError, ValueError):
+        return None
+    return n if n > 0 else None
+
+
+def restricted_diffusion_description(finding: dict, lang: str) -> str:
+    """The description sentence(s) for a positive restricted-diffusion finding, with whatever
+    measurements the finding carries (none → the sentence without numbers, never invented ones)."""
+    lang = lang if lang in LANGS else 'ru'
+    m = finding.get('measurements') if isinstance(finding.get('measurements'), dict) else {}
+    parts: list[str] = []
+    vol, diam = _num(m.get('volume_ml'), lang), _num(m.get('max_diameter_mm'), lang, 0)
+    if vol and diam:
+        parts.append(_RD_SIZE[lang].format(vol=vol, diam=diam))
+    img = _int_or_none(m.get('image_number'))
+    k, n = _int_or_none(m.get('slice_index')), _int_or_none(m.get('slice_count'))
+    if img:
+        parts.append(_RD_IMAGE[lang].format(img=img))
+    elif k and n and k <= n:
+        parts.append(_RD_SLICE[lang].format(k=k, n=n))
+    text = _RD_WHO[_is_validated(finding)][lang] + _RD_MARKED[lang] + (': ' + ', '.join(parts) if parts else '') + '.'
+    n_regions, total = _int_or_none(m.get('n_regions')), _num(m.get('total_volume_ml'), lang)
+    if n_regions and n_regions > 1 and total:
+        text += _RD_MORE[lang].format(n=n_regions, total=total)
+    return text + _RD_MEANING[lang]
+
+
+def restricted_diffusion_impression(finding: dict, lang: str) -> str:
+    lang = lang if lang in LANGS else 'ru'
+    m = finding.get('measurements') if isinstance(finding.get('measurements'), dict) else {}
+    vol = _num(m.get('volume_ml'), lang)
+    text = _RD_IMPRESSION[lang].format(size=_RD_IMPRESSION_SIZE[lang].format(vol=vol) if vol else '')
+    return text if _is_validated(finding) else text + _NOT_VALIDATED_SUFFIX_RULE[lang]
+
+
+# ---------------------------------------------------------------------------
 # LOCAL TRIAGE (brain_triage panel detector — the only locally validated one)
 # ---------------------------------------------------------------------------
 
@@ -307,6 +439,7 @@ _OTHER_IMPRESSION = {
     'en': 'AI flag: {label}',
 }
 _NOT_VALIDATED_SUFFIX = {'ru': ' (не валидирован)', 'uz': ' (validatsiya qilinmagan)', 'en': ' (not validated)'}
+_NOT_VALIDATED_SUFFIX_RULE = {'ru': ' (не валидировано)', 'uz': ' (validatsiya qilinmagan)', 'en': ' (not validated)'}
 
 
 def _impression_dict() -> dict[str, dict[str, str]]:
@@ -548,6 +681,7 @@ def build_brain_report(findings: list[dict], language: str = 'ru',
     has_hemorrhage = False
     has_tumor = False
     has_triage = False
+    has_restricted_diffusion = False
 
     def _flag(item: str) -> None:
         if item not in impression_items:
@@ -570,12 +704,20 @@ def build_brain_report(findings: list[dict], language: str = 'ru',
         if cls == 'normal' and _is_triage_finding(f):
             descriptions.append(triage_description('normal', lang, validated=_is_validated(f)))
             continue
+        if cls == NO_RESTRICTED_DIFFUSION_CLASS:
+            descriptions.append(_RD_WHO[_is_validated(f)][lang] + _RD_NONE[lang])
+            continue
 
         # Any other class the caller explicitly marked negative is not "present"
         if positive is False:
             continue
 
-        if cls in TUMOR_LABELS:
+        if cls == RESTRICTED_DIFFUSION_CLASS:
+            # a rule has no score: the sentence carries its measurements instead
+            descriptions.append(restricted_diffusion_description(f, lang))
+            _flag(restricted_diffusion_impression(f, lang))
+            has_restricted_diffusion = True
+        elif cls in TUMOR_LABELS:
             descriptions.append(f"{TUMOR_DESCRIPTIONS[cls][lang]} {_conf_str(conf, lang)}")
             _flag(IMPRESSION_LABELS[cls][lang])
             has_tumor = True
@@ -620,6 +762,10 @@ def build_brain_report(findings: list[dict], language: str = 'ru',
 
     if has_hemorrhage:
         recommendation = RECOMMENDATION_URGENT_HEMORRHAGE[lang]
+    elif has_restricted_diffusion:
+        recommendation = RECOMMENDATION_INFARCT_CONFIRM[lang]
+        if has_tumor:
+            recommendation += ' ' + RECOMMENDATION_TUMOR_CONFIRM[lang]
     elif has_tumor:
         recommendation = RECOMMENDATION_TUMOR_CONFIRM[lang]
     elif has_triage:

@@ -227,7 +227,7 @@ def test_brain_study_honours_setting_and_passes_sequences(monkeypatch, show):
     else:
         assert detectors == {"triage"}
         assert resp["detectors_run"] == ["triage"]
-        assert resp["detectors_hidden"] == ["tumor_class"]
+        assert resp["detectors_hidden"] == ["restricted_diffusion", "tumor_class"]
         assert resp["overall_assessment"]["abnormal_flagged"] is False
         assert all(m["key"] != "brain_tumor_class" for m in resp["model_identity"])
     assert resp["show_pending_detectors"] is show

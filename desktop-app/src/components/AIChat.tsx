@@ -69,6 +69,8 @@ export default function AIChat() {
         location: f.location,
         positive: f.positive,
         status: f.status,
+        // 'rule' = the number is found / not found, not a score: the assistant must not quote it as one
+        ...(f.scoreKind ? { score_kind: f.scoreKind } : {}),
       })) || [];
 
       const context = result?.overallImpression || t('chat.noStudyContext');

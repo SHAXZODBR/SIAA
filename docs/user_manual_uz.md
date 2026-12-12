@@ -2,7 +2,7 @@
 
 # SIAA — Sentinel Medical AI · Rentgenolog shifokorlar uchun foydalanuvchi qo‘llanmasi
 
-Versiya 1.1.0 (ish stoli ilovasi va AI serveri) · Hujjat tahriri 2026-11
+Versiya 1.1.0 (ish stoli ilovasi va AI serveri) · Hujjat tahriri 2026-12
 
 ---
 
@@ -14,7 +14,7 @@ U **diagnostika vositasi emas** va **rentgenolog shifokorning o‘rnini bosmaydi
 
 - **Har bir tekshiruvni rentgenolog shifokor o‘qiydi va imzolaydi.** AI natijasi — faqat maslahat. Imzolangan hisobot AI niki emas, rentgenolog shifokorniki.
 - **AI hech qachon tekshiruvni norma deb tasdiqlamaydi.** Hech qanday topilma belgilanmaganda ekranda *«AI hech qanday topilma belgilamadi — bu norma xulosasi EMAS»* yozuvi chiqadi. AI faqat «Topilmalar» yorlig‘ida sanab o‘tilgan topilma turlarini tekshiradi; qolgan hamma narsa u uchun ko‘rinmas.
-- **Mahalliy bemorlarda faqat bitta detektor tasdiqlangan** (*tekshiruv triaji* detektori). *Bosh miya o‘smasi* detektori — ommaviy model bo‘lib, ushbu klinika populyatsiyasida uni tasdiqlash hali kutilmoqda; u o‘smalarni ortiqcha belgilashi ma’lum. **1.1.0 versiyasidan boshlab bunday tasdiqlanmagan (pending) detektorlar standart holatda o‘chirilgan**; ularning natijalarini faqat administrator ularni yoqqan bo‘lsa ko‘rasiz (6.3-band).
+- **Mahalliy bemorlarda faqat bitta detektor tasdiqlangan** (*tekshiruv triaji* detektori). *Bosh miya o‘smasi* detektori — ommaviy model bo‘lib, ushbu klinika populyatsiyasida uni tasdiqlash hali kutilmoqda; u o‘smalarni ortiqcha belgilashi ma’lum. **1.1.0 versiyasidan boshlab bunday tasdiqlanmagan (pending) detektorlar standart holatda o‘chirilgan**; ularning natijalarini faqat administrator ularni yoqqan bo‘lsa ko‘rasiz (6.3-band). Ikkinchi pending detektor — *diffuziya cheklanishi* qoidasi — diffuziya tasvirlarida ehtimoliy yangi infarktni kontur va hajm bilan belgilaydi; u bo‘yicha dastlabki mahalliy raqamlar bor, lekin u ham tasdiqlanmagan (6.3-band).
 - Dasturiy ta’minot O‘zbekiston Respublikasi Sog‘liqni saqlash vazirligi yoki boshqa biror nazorat organi tomonidan tibbiy buyum sifatida sertifikatlanmagan. Undan klinikaning o‘z klinik boshqaruvi doirasida foydalaning.
 
 Hamma narsa klinika kompyuterida, internetsiz ishlaydi. Hech qanday tasvir, hisobot yoki bemor identifikatori kompyuterdan tashqariga chiqmaydi.
@@ -99,16 +99,17 @@ Har bir natija bir xil eslatma bilan boshlanadi: *«AI triaj yordamchisi. U faqa
 
 Karta ostida: belgilangan topilmalar soni, tahlil vaqti va qaror **chegarasi** (0,50).
 
-### 6.3 Ushbu yig‘ilmadagi ikkita bosh miya detektori
+### 6.3 Ushbu yig‘ilmadagi uchta bosh miya detektori
 
 | Detektor | Holat belgisi | Nima qiladi | Ma’lum cheklovlar |
 |---|---|---|---|
 | **Tekshiruv triaji — norma / patologiya (mahalliy)** | **Tasdiqlangan** | Toshkent klinikasi tekshiruvlarida o‘qitilgan va sinovdan o‘tkazilgan. Patologiya ehtimolini 5 ta markaziy aksial kesim bo‘yicha o‘rtachalaydi; o‘rtacha qiymat ≥ 0,50 bo‘lsa tekshiruvni belgilaydi. | 178 ta ajratib qo‘yilgan mahalliy bemorda tekshiruv darajasida sezgirlik (sensitivity) 0,90 va spetsifiklik (specificity) 0,47. Boshqacha aytganda: har 10 ta patologik tekshiruvdan taxminan 1 tasi **belgilanmaydi**, normal tekshiruvlarning esa taxminan yarmi **belgilanadi**. U ustuvorlik beradi; tashxis qo‘ymaydi, joylashuvni aniqlamaydi va patologiyani istisno qilmaydi. |
 | **Bosh miya o‘smasi (glioma / meningioma / gipofiz)** | **Tasdiqlash kutilmoqda** | Kaggle bosh miya o‘smalari to‘plamida o‘qitilgan ommaviy 2D klassifikator; bitta markaziy kesim bo‘yicha ishlaydi. | Mahalliy tomograflarda **o‘smalarni ortiqcha belgilaydi**: «Glioma / meningioma gumoni» belgilarining ko‘pchiligi yolg‘on ijobiy. Uning «O‘sma aniqlanmadi» qatori ham xuddi shunday tekshirilmagan. Har qanday o‘sma belgisini ko‘rib chiqishga da’vat deb qabul qiling, topilma deb emas. |
+| **Diffuziya cheklanishi — o‘tkir / o‘tkir osti infarktga shubha (DWI + ADC qoidasi)** | **Tasdiqlash kutilmoqda** | O‘qitilgan model emas, qat’iy qoida. Diffuziya tasvirida (DWI, b ≈ 1000) yorqin va ADC xaritasida qiymati past (620 × 10⁻⁶ mm²/s dan oshmaydigan) sohalarni 0,1 ml dan boshlab belgilaydi. DWI kesimini qizil kontur bilan ko‘rsatadi hamda hajmni, kesimdagi eng katta o‘lchamni va DWI tasviri raqamini beradi. | Dastlabki mahalliy raqamlar, bitta klinikaning 541 ta tekshiruvi xulosalari matni bo‘yicha: 16 ta yangi infarktdan 14 tasi belgilangan, jiddiy topilmasi bo‘lmagan tekshiruvlarning ham taxminan har 10 tasidan 1 tasi belgilangan. 16 ta infarktda haqiqiy ulush 64 % bilan 97 % orasida bo‘lishi mumkin. **Konturlarni hech bir rentgenolog tekshirmagan.** Kontur ko‘pincha o‘choqdan kichik, shuning uchun hajm — quyi baho. Yolg‘on belgilar mayda va tipik: miya ustunining o‘rta chizig‘i, peshona sohasidagi kalla asosi, miya yuzasi. Miya ustunining eng pastki qismi ko‘rib chiqilmaydi. Diffuziya cheklanishi faqat infarktda uchramaydi. «Diffuziya cheklanishi o‘chog‘i topilmadi» qatori infarktni istisno qilmaydi. |
 
-**Pending detektorlar standart holatda yashirilgan.** Ushbu relizda *bosh miya o‘smasi* detektori (va *tasdiqlash kutilayotgan* boshqa har qanday detektor) administrator *Sozlamalar → AI modellari → Tasdiqlanmagan (pending) detektorlarni ko‘rsatish* ni yoqmaguncha **ishga tushirilmaydi**. Standart sozlamada «Topilmalar» yorlig‘i va modellar ro‘yxati faqat tasdiqlangan *tekshiruv triaji* natijasini ko‘rsatadi va PDF ga ham faqat shu detektor kiradi. Sozlamani faqat **admin** rolidagi foydalanuvchi o‘zgartira oladi; u keyingi tahlildan kuchga kiradi, audit jurnaliga yoziladi, yoqilgan paytda esa AI modellari sahifasida ogohlantiruvchi belgi ko‘rinadi. Agar *Bosh miya o‘smasi* kartasini ko‘rsangiz, sozlama yoqilgan — kartaga yuqoridagi jadvalda tasvirlanganidek munosabatda bo‘ling. Klinikangizda qaysi sozlama amal qilayotganini bilmasangiz, administratordan so‘rang.
+**Pending detektorlar standart holatda yashirilgan.** Ushbu relizda *tasdiqlash kutilayotgan* ikkita detektor (*bosh miya o‘smasi* va *diffuziya cheklanishi*) administrator *Sozlamalar → AI modellari → Tasdiqlanmagan (pending) detektorlarni ko‘rsatish* ni yoqmaguncha **ishga tushirilmaydi**. Standart sozlamada «Topilmalar» yorlig‘i va modellar ro‘yxati faqat tasdiqlangan *tekshiruv triaji* natijasini ko‘rsatadi va PDF ga ham faqat shu detektor kiradi. Sozlamani faqat **admin** rolidagi foydalanuvchi o‘zgartira oladi; u keyingi tahlildan kuchga kiradi, audit jurnaliga yoziladi, yoqilgan paytda esa AI modellari sahifasida ogohlantiruvchi belgi ko‘rinadi. Agar *Bosh miya o‘smasi* yoki *Diffuziya cheklanishi* kartasini ko‘rsangiz, sozlama yoqilgan — kartaga yuqoridagi jadvalda tasvirlanganidek munosabatda bo‘ling. Yetkazib beruvchi o‘rnatmani pending detektorlarning faqat ayrimlari ishga tushadigan qilib sozlashi mumkin. Klinikangizda qaysi sozlama amal qilayotganini bilmasangiz, administratordan so‘rang.
 
-**Eksperimental** deb belgilangan detektorlar (DWI bo‘yicha ishemik insult, bosh miya atrofiyasi) dasturda mavjud, lekin ushbu yig‘ilmada butun tekshiruv tahlilida **ishga tushirilmaydi**. Qon quyilishi, oq modda zararlanishi va gidrotsefaliyani aniqlash amalga oshirilmagan.
+**Eksperimental** deb belgilangan detektorlar (DWI bo‘yicha ishemik insultning ommaviy klassifikatori, bosh miya atrofiyasi) dasturda mavjud, lekin ushbu yig‘ilmada butun tekshiruv tahlilida **ishga tushirilmaydi**. Qon quyilishi, oq modda zararlanishi va gidrotsefaliyani aniqlash amalga oshirilmagan.
 
 ### 6.4 Har bir topilma kartasidagi belgilar
 
@@ -120,13 +121,13 @@ Har bir kartada **ikkita belgi** bor:
    - **BELGILANMAGAN** — detektor ishga tushmadi.
 2. Detektorning **tasdiqlash holati** — **Tasdiqlangan** (yashil), **Tasdiqlash kutilmoqda** (sariq), **Eksperimental** (kulrang).
 
-Kartada shuningdek detektor, ishlatilgan MRT ketma-ketligi, xom sinf va ishonchlilik ko‘rsatiladi. *Tasdiqlash kutilayotgan* detektorning, aytaylik, 0,92 ishonchliligi baribir tasdiqlanmagan belgi hisoblanadi.
+Kartada shuningdek detektor, ishlatilgan MRT ketma-ketligi, xom sinf va ishonchlilik ko‘rsatiladi. *Tasdiqlash kutilayotgan* detektorning, aytaylik, 0,92 ishonchliligi baribir tasdiqlanmagan belgi hisoblanadi. *Diffuziya cheklanishi* kartasida ishonchlilik ko‘rsatilmaydi, chunki qoidaning bahosi yo‘q: unda o‘lchangan narsalar (hajm, kesimdagi eng katta o‘lcham, DWI tasviri raqami) va joylashuv hamda o‘lchamlarni o‘zingiz tekshirish haqidagi eslatma ko‘rsatiladi.
 
 ### 6.5 Modellar ro‘yxati
 
 Pastda: ishga tushgan har bir modelning ko‘rsatiladigan nomi, 12 belgili barmoq izi (SHA-256) va holati, shuningdek AI serveri versiyasi. Xuddi shu identifikator har bir PDF da chop etiladi, shuning uchun har qanday hisobotni aniq model relizigacha kuzatish mumkin.
 
-Bosh miya paneli zararlanish issiqlik xaritalarini yoki joylashuvini chizmaydi; ko‘ruvchi faqat tahlil qilingan kesimni ko‘rsatadi.
+Joylashuv faqat *Diffuziya cheklanishi* topilmasida bor. U belgilangan topilma bo‘lib turganda yoki uning kartasini bosganingizda ko‘ruvchi uning eng katta sohasi joylashgan DWI kesimini qizil kontur bilan ko‘rsatadi; **H** tugmasi konturni yashiradi va tahlil qilingan kesimga qaytaradi. Boshqa detektorlar zararlanish issiqlik xaritalarini yoki joylashuvini **chizmaydi**: ular uchun ko‘ruvchi faqat tahlil qilingan kesimni ko‘rsatadi.
 
 ### 6.6 Sizning xulosangiz (pilot tekshiruvi)
 

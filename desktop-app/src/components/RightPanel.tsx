@@ -10,6 +10,9 @@ import { DEMO_MODE, DEMO_STUDIES, getDemoResultForStudy } from '../services/demo
 import {
   translateFinding, translateLocation, findingUrgency, urgencyWord, statusWord,
 } from '../services/findingTranslations';
+import {
+  isRuleScore, volumeText, diameterText, sliceText, measurementRows, toApiMeasurements,
+} from '../services/findingMeasure';
 import type { FindingUrgency } from '../services/findingTranslations';
 import { getAppVersion } from '../services/appInfo';
 import { rejectionReasonKey } from '../services/adminTools';
@@ -250,6 +253,11 @@ function FindingCard({ finding, rank, lang, threshold, isSelected, onClick }: {
   const location = translateLocation(finding.location || '', lang);
   const barColor = urgency === 'review' ? 'bg-critical' : urgency === 'unvalidated' ? 'bg-moderate' : 'bg-ink-500';
   const thresholdPct = threshold != null ? Math.round(threshold * 100) : null;
+  // A rule has no probability: its card shows what it measured, never a percentage or a score bar.
+  const rule = isRuleScore(finding);
+  const measured = finding.positive ? finding.measurements : null;
+  const volume = volumeText(measured, lang, t);
+  const sizeAndPlace = [diameterText(measured, lang, t), sliceText(measured, t)].filter(Boolean).join(' · ');
 
   return (
     <div
@@ -267,14 +275,22 @@ function FindingCard({ finding, rank, lang, threshold, isSelected, onClick }: {
             {rank}
           </span>
           <div className="flex-1 min-w-0">
-            <div className="text-sm font-semibold text-ink-100 truncate" title={finding.className}>{name}</div>
+            <div className={`text-sm font-semibold text-ink-100 ${rule ? 'leading-snug' : 'truncate'}`} title={finding.className}>{name}</div>
             {location && <div className="text-[10px] text-ink-500 truncate">{location}</div>}
+            {sizeAndPlace && <div className="text-[10px] text-ink-400 mt-0.5" data-measure="size-place">{sizeAndPlace}</div>}
           </div>
         </div>
-        <div className="text-right ml-2 flex-shrink-0">
-          <div className={`text-base font-bold font-mono ${finding.positive ? 'text-ink-100' : 'text-ink-500'}`}>{confidence}%</div>
-          <div className="text-[9px] text-ink-500 uppercase tracking-wider">{t('findings.conf')}</div>
-        </div>
+        {rule ? (
+          <div className="text-right ml-2 flex-shrink-0" data-score="rule">
+            <div className={`text-base font-bold font-mono ${finding.positive ? 'text-ink-100' : 'text-ink-500'}`}>{volume || '—'}</div>
+            <div className="text-[9px] text-ink-500 uppercase tracking-wider">{volume ? t('findings.volume') : t('findings.ruleScore')}</div>
+          </div>
+        ) : (
+          <div className="text-right ml-2 flex-shrink-0">
+            <div className={`text-base font-bold font-mono ${finding.positive ? 'text-ink-100' : 'text-ink-500'}`}>{confidence}%</div>
+            <div className="text-[9px] text-ink-500 uppercase tracking-wider">{t('findings.conf')}</div>
+          </div>
+        )}
       </div>
 
       {/* Badges: urgency (rule-based) + validation status of the detector */}
@@ -283,20 +299,24 @@ function FindingCard({ finding, rank, lang, threshold, isSelected, onClick }: {
         <span className={`severity-pill text-[9px] ${statusPillClass(finding.status)}`}>{statusWord(finding.status, lang)}</span>
       </div>
 
-      {/* Confidence visualization with the real decision threshold */}
-      <div className="relative w-full h-1.5 bg-ink-950 rounded-full overflow-hidden">
-        <div
-          className={`absolute inset-y-0 left-0 ${barColor} transition-all duration-700`}
-          style={{ width: `${confidence}%` }}
-        />
-        {thresholdPct != null && (
+      {/* Confidence visualization with the real decision threshold (a rule has no score to draw) */}
+      {rule ? (
+        measured && <p className="text-[10px] leading-snug text-ink-400" data-measure="note">{t('findings.measuredNote')}</p>
+      ) : (
+        <div className="relative w-full h-1.5 bg-ink-950 rounded-full overflow-hidden">
           <div
-            className="absolute inset-y-0 w-px bg-ink-300"
-            style={{ left: `${thresholdPct}%` }}
-            title={`${t('findings.threshold')} ${thresholdPct}%`}
+            className={`absolute inset-y-0 left-0 ${barColor} transition-all duration-700`}
+            style={{ width: `${confidence}%` }}
           />
-        )}
-      </div>
+          {thresholdPct != null && (
+            <div
+              className="absolute inset-y-0 w-px bg-ink-300"
+              style={{ left: `${thresholdPct}%` }}
+              title={`${t('findings.threshold')} ${thresholdPct}%`}
+            />
+          )}
+        </div>
+      )}
 
       {/* Metadata — only what the server reported */}
       {isSelected && (
@@ -305,7 +325,10 @@ function FindingCard({ finding, rank, lang, threshold, isSelected, onClick }: {
           <Meta label={t('findings.sequence')} value={finding.sequenceUsed || '—'} />
           <Meta label={t('findings.status')} value={statusWord(finding.status, lang)} />
           <Meta label={t('findings.class')} value={finding.className} />
-          {thresholdPct != null && <Meta label={t('findings.threshold')} value={`${thresholdPct}%`} />}
+          {!rule && thresholdPct != null && <Meta label={t('findings.threshold')} value={`${thresholdPct}%`} />}
+          {measurementRows(measured, lang, t).map((row) => (
+            <Meta key={row.label} label={row.label} value={row.value} />
+          ))}
         </div>
       )}
     </div>
@@ -429,6 +452,8 @@ function ReportTab({ result, study, lang }: { result: AIResult | null; study: St
           positive: f.positive,
           status: f.status,
           detector: f.detector,
+          // the numbers of a measuring detector, so a report opened in another language keeps them
+          ...(toApiMeasurements(f.measurements) ? { measurements: toApiMeasurements(f.measurements) } : {}),
         }));
         // The server strips PHI from LLM prompts; the id is only used for its own bookkeeping.
         const text = await regenerateReport(

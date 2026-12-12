@@ -123,7 +123,8 @@ def test_env_vars_in_admin_guides_exist_in_code():
 
 @pytest.mark.parametrize("name", ["SENTINEL_DEV_INSECURE", "SENTINEL_ADMIN_PASSWORD", "SENTINEL_DATA_DIR",
                                   "SENTINEL_HOSPITAL_BUILD", "SENTINEL_OFFLINE", "SENTINEL_MODEL_KEY_HEX",
-                                  "SENTINEL_SHOW_PENDING_DETECTORS", "SENTINEL_ENCRYPT_MODELS_AT_REST"])
+                                  "SENTINEL_SHOW_PENDING_DETECTORS", "SENTINEL_ENCRYPT_MODELS_AT_REST",
+                                  "SENTINEL_PENDING_DETECTORS"])
 def test_required_env_vars_documented_in_every_language(name):
     for lang in LANGS:
         assert f"`{name}`" in _doc("admin_install_guide", lang), (lang, name)
@@ -194,6 +195,90 @@ def test_detector_statuses_match_brain_analysis():
     server = _read("src/inference/server.py")
     sync = server[server.index("def _analyze_study_sync"):server.index("@app.post(\"/analyze/study\")")]
     assert "include_experimental=False" in sync
+
+
+# ---------------------------------------------------------------- the restricted-diffusion rule (pending)
+
+RD_NAME = {"en": "Restricted diffusion", "ru": "Ограничение диффузии", "uz": "Diffuziya cheklanishi"}
+RD_NEGATIVE = {"en": "No region of restricted diffusion found", "ru": "Очаг ограничения диффузии не найден",
+               "uz": "Diffuziya cheklanishi o‘chog‘i topilmadi"}
+
+
+def _rule_identity() -> tuple[str, str]:
+    """(version, 12-character fingerprint) of the rule, read as text: the version from the rule module, the
+    fingerprint from the test that pins it (nothing under src/ is imported here)."""
+    version = re.search(r"^RULE_VERSION = '([^']+)'", _read("src/inference/dwi_lesion.py"), re.M).group(1)
+    pinned = re.search(r"rule_fingerprint\(\)\[:12\] == '([0-9a-f]{12})'", _read("tests/test_dwi_lesion.py")).group(1)
+    return version, pinned
+
+
+def test_restricted_diffusion_is_a_pending_rule_in_the_code():
+    ba = _read("src/inference/brain_analysis.py")
+    assert "Detector(RESTRICTED_DIFFUSION_KEY, 'Restricted diffusion (DWI + ADC rule)', 'pending'" in ba
+    assert "RESTRICTED_DIFFUSION_KEY = 'restricted_diffusion'" in ba
+    card = _read("src/inference/model_registry.py")
+    card = card[card.index("BRAIN_RESTRICTED_DIFFUSION = ModelCard("):card.index("# REPORT-GENERATION MODELS")]
+    assert "backend='rule'" in card and "validation_status='pending'" in card
+
+
+@pytest.mark.parametrize("lang", LANGS)
+def test_user_manual_describes_three_detectors_and_the_limits_of_the_rule(lang):
+    text = _doc("user_manual", lang)
+    old_heading = {"en": "The two brain detectors", "ru": "Два детектора головного мозга",
+                   "uz": "ikkita bosh miya detektori"}[lang]
+    assert old_heading not in text
+    section = text[text.index("### 6.3"):text.index("### 6.4")]
+    assert RD_NAME[lang] in section and "DWI" in section
+    # the figures, and what they are not
+    assert "541" in section and re.search(r"\b14\b", section) and re.search(r"\b16\b", section)
+    assert {"en": "No radiologist has checked the outlines", "ru": "Контуры не проверял ни один рентгенолог",
+            "uz": "Konturlarni hech bir rentgenolog tekshirmagan"}[lang] in section
+    assert RD_NEGATIVE[lang] in section
+    # the on-screen name of the negative output is quoted as the app shows it
+    assert RD_NEGATIVE[lang] in _read("desktop-app/src/services/findingTranslations.ts")
+    # the viewer paragraph no longer says that nothing is localised
+    assert {"en": "does **not** draw lesion heat-maps or locations; the viewer",
+            "ru": "**не** рисует тепловые карты и не указывает локализацию; в просмотрщике",
+            "uz": "joylashuvini chizmaydi; ko‘ruvchi"}[lang] not in text
+
+
+@pytest.mark.parametrize("lang", LANGS)
+def test_intended_use_quotes_the_rule_its_figures_and_its_identity(lang):
+    text = _doc("intended_use", lang)
+    version, fingerprint = _rule_identity()
+    assert f"`{version}`" in text and f"`{fingerprint}`" in text, "the document names another rule than the code runs"
+    para = next(p for p in text.split("\n\n") if f"`{version}`" in p and "541" in p)
+    for figure in ("541", "534", "486", "9,5%" if lang != "en" else "9.5%"):
+        assert figure in para, (lang, figure)
+    for whole in ("14", "16", "46", "18"):          # word order differs by language: "14 of 16" / "16 ta ... 14 tasi"
+        assert re.search(rf"\b{whole}\b", para), (lang, whole)
+    assert "scripts/eval_dwi_rule.py" in para
+    assert {"en": "not a validation", "ru": "а не валидация", "uz": "validatsiya emas"}[lang] in para
+    assert {"en": "have not been evaluated at all", "ru": "не оценивались вообще",
+            "uz": "umuman baholanmagan"}[lang] in para
+    # the validated function still does not localise, and the document says which detector does
+    assert {"en": "Its validated function does not localise lesions",
+            "ru": "Его валидированная функция не локализует изменения",
+            "uz": "Uning tasdiqlangan funksiyasi zararlanish joyini aniqlamaydi"}[lang] in text
+
+
+def test_the_figures_in_the_documents_are_the_ones_in_the_rule_module():
+    """One source: the EVIDENCE block of src/inference/dwi_lesion.py. A re-measured rule changes both."""
+    src = _read("src/inference/dwi_lesion.py")
+    for needle in ("14 of 16 flagged", "46 of 486 flagged", "1 of 18 flagged", "15/229 under 40, 18/160 at 40-59, 12/92 at 60+",
+                   "5 of 39"):
+        assert needle in src, needle
+    card = _read("src/inference/model_registry.py")
+    assert "14 of 16 recent infarcts flagged" in card and "46 of 486" in card and "1 of 18 old infarcts" in card
+
+
+@pytest.mark.parametrize("lang", LANGS)
+def test_admin_guide_explains_the_pending_allow_list(lang):
+    text = _doc("admin_install_guide", lang)
+    section = text[text.index("### 5.5"):text.index("## 6.")]
+    assert "`SENTINEL_PENDING_DETECTORS`" in section and "`restricted_diffusion`" in section and "`tumor_class`" in section
+    ba = _read("src/inference/brain_analysis.py")
+    assert "Detector('tumor_class'" in ba and "RESTRICTED_DIFFUSION_KEY = 'restricted_diffusion'" in ba
 
 
 def test_validated_numbers_match_eval_json_and_manifest():

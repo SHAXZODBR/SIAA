@@ -16,6 +16,7 @@ import type {
   AiSettings, ModelImportResult, PilotCheck, PilotFindingClass, PilotReading, PilotSummary,
 } from '../types';
 import { parsePilotCheck, parsePilotSummary, defaultPilotLogName, looksLikePilotCsv } from './pilotCheck';
+import { mapMeasurements } from './findingMeasure';
 import type { I18nKey } from '../i18n/en';
 import {
   parseAiSettings, parseModelImportResult, extractReasonCode, classifyModelImportFailure,
@@ -200,6 +201,9 @@ function mapFinding(f: any, fallbackStatus: FindingStatus): Finding {
     sequenceUsed: f?.sequence_used ?? null,
     heatmapBase64: typeof f?.heatmap_base64 === 'string' ? f.heatmap_base64 : '',
     location: String(f?.location ?? ''),
+    imageBase64: typeof f?.image_base64 === 'string' ? f.image_base64 : '',
+    measurements: mapMeasurements(f?.measurements),
+    scoreKind: f?.score_kind === 'rule' ? 'rule' : null,
   };
 }
 

@@ -5,6 +5,7 @@ import { analyzeStudy, describeApiError } from '../services/api';
 import { rejectionReasonKey } from '../services/adminTools';
 import { DEMO_MODE, DEMO_STUDIES } from '../services/demoData';
 import { findingUrgency, translateFinding, statusWord } from '../services/findingTranslations';
+import { isRuleScore, volumeText } from '../services/findingMeasure';
 import { useT, formatDate, formatTime } from '../i18n';
 import type { TFn, I18nKey } from '../i18n';
 
@@ -437,20 +438,39 @@ function StatChip({ label, value, color, pulse }: { label: string; value: number
   );
 }
 
-/** Worklist badge derived from the real AI result — never random. */
+/**
+ * Worklist badge derived from the real AI result — never random.
+ *
+ * The badge and its line come from ONE finding: a validated flag when there is one (urgency follows the
+ * validation status, never the score), else the top unvalidated flag. A measured finding of a rule that is
+ * not that one (restricted diffusion next to the validated triage flag) is listed on a line of its own,
+ * with its status, so the list still shows what was marked without lending it the validated colour.
+ */
+type BadgeLine = { name: string; tail: string };
 function resultBadge(result: AIResult | undefined, lang: Lang, t: TFn) {
   if (!result) return null;
   if (result.rejected || result.requiresReview) {
-    return { label: t('worklist.needsReview'), cls: 'severity-moderate', top: null as null | { name: string; confidence: number } };
+    return { label: t('worklist.needsReview'), cls: 'severity-moderate', top: null as null | BadgeLine, extra: null as null | BadgeLine };
   }
   const positives = result.findings.filter((f) => f.positive);
   if (positives.length === 0) return null;
-  const top = positives.reduce((a, b) => (b.confidence > a.confidence ? b : a));
+  const validated = positives.filter((f) => findingUrgency(f) === 'review');
+  const pool = validated.length > 0 ? validated : positives;
+  const top = pool.reduce((a, b) => (b.confidence > a.confidence ? b : a));
   const urgency = findingUrgency(top);
+  // a rule has no score: its line shows the measured volume, never "100%"
+  const line = (f: typeof top): BadgeLine => ({
+    name: translateFinding(f.className, lang),
+    tail: isRuleScore(f) ? volumeText(f.measurements, lang, t) : `${Math.round(f.confidence * 100)}%`,
+  });
+  const measured = positives.find((f) => f !== top && isRuleScore(f) && !!f.measurements);
   return {
     label: urgency === 'review' ? t('worklist.needsReview') : `${t('worklist.needsReview')} · ${statusWord(top.status, lang)}`,
     cls: urgency === 'review' ? 'severity-critical' : 'severity-moderate',
-    top: { name: translateFinding(top.className, lang), confidence: top.confidence },
+    top: line(top),
+    extra: measured
+      ? { name: `${translateFinding(measured.className, lang)} · ${statusWord(measured.status, lang)}`, tail: line(measured).tail }
+      : null,
   };
 }
 
@@ -513,7 +533,13 @@ function StudyCard({ study, result, lang, t, selected, onClick }: { study: Study
       {badge?.top && (
         <div className="mt-1.5 flex items-center gap-1.5">
           <span className="text-[9px] text-ink-400 truncate flex-1">{badge.top.name}</span>
-          <span className="text-[9px] text-ink-400 font-mono">{Math.round(badge.top.confidence * 100)}%</span>
+          {badge.top.tail && <span className="text-[9px] text-ink-400 font-mono flex-shrink-0">{badge.top.tail}</span>}
+        </div>
+      )}
+      {badge?.extra && (
+        <div className="mt-0.5 flex items-center gap-1.5" data-row="measured-unvalidated">
+          <span className="text-[9px] text-moderate truncate flex-1">{badge.extra.name}</span>
+          {badge.extra.tail && <span className="text-[9px] text-moderate font-mono flex-shrink-0">{badge.extra.tail}</span>}
         </div>
       )}
     </div>

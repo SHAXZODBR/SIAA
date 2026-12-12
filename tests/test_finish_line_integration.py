@@ -89,7 +89,8 @@ def test_server_passes_detector_statuses_to_the_real_panel(fake_panel, monkeypat
     ba, requested = fake_panel
     out = srv._run_brain_panel([], include_experimental=False, show_pending=False)
     assert "brain_tumor_class" not in requested
-    assert out["detectors_hidden"] == ["tumor_class"] and out["detectors_suppressed"] == []
+    # every pending panel detector is hidden by the setting: the tumour classifier and the diffusion rule
+    assert out["detectors_hidden"] == ["restricted_diffusion", "tumor_class"] and out["detectors_suppressed"] == []
 
 
 def _triage_status(res: dict) -> list[str]:

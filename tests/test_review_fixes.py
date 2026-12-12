@@ -97,7 +97,7 @@ def test_triage_model_missing_with_pending_hidden_is_no_validated_detector(panel
     monkeypatch.setattr(srv, "show_pending_detectors", lambda: False)
     resp = srv._analyze_study_sync([], _brain_hdr(), "ru", "test-review-brain-1")
     _assert_not_analysed(resp, "no_validated_detector", "ru")
-    assert resp["detectors_hidden"] == ["tumor_class"]
+    assert resp["detectors_hidden"] == ["restricted_diffusion", "tumor_class"]
     assert any("model unavailable" in n and "brain_triage not installed" in n for n in resp["panel_notes"])
 
 

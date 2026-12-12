@@ -238,3 +238,61 @@ target, with same-age metrics and results by age band, and the abnormal / normal
 secondary, age-adjusted grade. (4) Several hundred priority studies: the two report deliveries hold
 about 110.
 
+## 8. The first named, placed and measured finding: restricted diffusion (2026-12-01)
+
+**Why.** Sections 6 and 7 say what the abnormal / normal flag cannot do. A trained detector for a named
+finding needs roughly 150 examples of it; the 558 brain MR studies of batch 2 hold 16 recent infarcts,
+about 15 masses, 6 demyelination and 3 – 6 haemorrhages. One finding does not need training: a recent
+infarct is bright on the trace DWI and low on the ADC map, and ADC is a physical quantity, so a fixed
+threshold means the same thing in every patient.
+
+**The rule** (`src/inference/dwi_lesion.py`, version `dwi-rule-v3`; input built by
+`src/pipeline/diffusion_series.py`, a port of the reviewed cache builder of section 7). Brain mask from
+the DWI; a region is ADC 200 – 620 x 10^-6 mm2/s and DWI above the slice's own tissue level (median + 3
+robust sigma and 1.25 x median, capped at the storage ceiling); it must hold seed voxels that are also
+1.20 x brighter than a 12 mm local mean; at least 0.10 ml; lower-half slices with a small mask (skull
+base) are skipped. It returns the regions with volume, largest in-plane size, slice and an outline.
+
+**How it was developed.** Three versions, changed WITHOUT reading labels: v1 flagged 21 % of all studies
+(the whole cerebellum on the lowest slices, bright from the coil), v2 took the brightness reference per
+slice and required local contrast (5 %), v3 capped the threshold at the uint8 ceiling of the cache after a
+2 ml brainstem lesion was cut to 0.45 ml, and skipped skull-base slices (12 %). The decisions were made
+on the overall flag rate and on contact sheets judged by a non-radiologist. The bar was written down
+before the labels were joined: at least 12 of the recent infarcts and at most 10 % of the studies
+without a priority finding.
+
+**Result** (541 studies with DWI + ADC, 534 patients; reference = report wording, rules-v2 of
+`scripts/report_priority.py`, reason `recent_infarct`; reproduce with `scripts/eval_dwi_rule.py`):
+
+| | value |
+|---|---|
+| recent infarct in the report, flagged | 14 of 16 (95 % CI 0.64 – 0.97) |
+| no priority finding, flagged | 46 of 486 = 9.5 % (95 % CI 7.2 – 12.4 %) |
+| AUC of the largest region's volume | 0.915 (patient bootstrap 0.81 – 0.99) |
+| at least 0.30 ml / at least 1.0 ml | 11 of 16 and 3.5 % / 7 of 16 and 0.8 % |
+| old infarct (report class stroke, not recent), flagged | 1 of 18 |
+| flagged without a priority finding, by age | 15 / 229 under 40, 18 / 160 at 40 – 59, 12 / 92 from 60 |
+| other priority findings, flagged | 5 of 39 (2 haemorrhages, 2 masses, 1 vascular lesion) |
+
+The bar was met, narrowly on the false-alarm side. The production code reproduces the experiment study by
+study (`eval_dwi_rule.py parity`: 0 of 556 differ; the production guards change none).
+
+**What it does not show.** Sixteen positives. The reference is a sentence, not an outline: location and
+volume are unevaluated, and the outline is the ADC <= 620 core, visibly smaller than the bright area in
+the largest and in a subacute case. The rule was frozen before the labels were read but on the same
+studies. False alarms are small (median about 0.2 ml): crossing tracts at the brainstem midline,
+susceptibility at the frontal skull base and at the vertex, the cortical edge. One scanner family
+(Siemens `ep2d_diff_3scan_trace`). The loader reads the raw files of 38 older studies of the same
+scanner and of 7 demo studies with an ADC unit factor of 1.0; it has not yet been compared voxel by
+voxel with the cache on the batch-2 originals (the clinic drive was not mounted): run
+`eval_dwi_rule.py raw --raw <drive> --cache <cache>`.
+
+**In the product.** Panel detector `restricted_diffusion`, status **pending** (off by default; the
+allow-list `SENTINEL_PENDING_DETECTORS` lets an installation run it without the tumour classifier). The
+finding carries measurements, the DWI slice and the outline as separate layers; the report sentence says
+what was measured and that it is not validated; a rule has no score, so nothing prints a percentage.
+
+**Next.** (1) The frozen rule on the images of 2026-09-16 … 2026-11-08: the first honest test. (2) A
+cache with 16-bit DWI, which removes the ceiling workaround. (3) Radiologists' clicks on the finding
+during the pilot, to evaluate location. (4) A public stroke set with outlines (ISLES 2022) for the
+outline and for the small false alarms. Do not tune `dwi-rule-v3` on the batch-2 labels again.

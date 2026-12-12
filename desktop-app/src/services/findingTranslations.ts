@@ -31,6 +31,14 @@ const FINDING_NAMES: Record<string, Tr> = {
   // ─── BRAIN TRIAGE (validated normal-vs-abnormal) ────────────────────────
   abnormal:           { ru: 'Отклонение (триаж)',     uz: 'Og‘ish (triaj)',  en: 'Abnormal (triage)' },
 
+  // ─── RESTRICTED DIFFUSION (DWI + ADC rule; localises and measures) ──────
+  restricted_diffusion:    { ru: 'Ограничение диффузии — подозрение на острый / подострый инфаркт',
+                             uz: 'Diffuziya cheklanishi — o‘tkir / o‘tkir osti infarktga shubha',
+                             en: 'Restricted diffusion — recent infarct suspected' },
+  no_restricted_diffusion: { ru: 'Очаг ограничения диффузии не найден (инфаркт не исключён)',
+                             uz: 'Diffuziya cheklanishi o‘chog‘i topilmadi (infarkt istisno qilinmagan)',
+                             en: 'No region of restricted diffusion found (does not exclude an infarct)' },
+
   // ─── BRAIN 3D BRATS SEGMENTATION ────────────────────────────────────────
   tumor_core:         { ru: 'Ядро опухоли',           uz: 'O\'sma yadrosi',  en: 'Tumor core' },
   whole_tumor:        { ru: 'Вся опухоль',            uz: 'Butun o\'sma',    en: 'Whole tumor' },

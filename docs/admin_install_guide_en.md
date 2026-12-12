@@ -1,6 +1,6 @@
 # SIAA — Sentinel Medical AI · Installation and Administration Guide (Hospital IT)
 
-Version 1.1.0 · Document revision 2026-11
+Version 1.1.0 · Document revision 2026-12
 
 This guide is for the IT administrator of the clinic. The radiologist-facing manual is `user_manual_en.md`.
 
@@ -147,10 +147,11 @@ Keep the delivered folder (USB stick plus a copy with the clinic's backups, §6.
 
 ### 5.5 Unvalidated (pending) detectors — off by default
 
-The public *Brain tumor* classifier has **pending** validation and over-calls tumors on local scanners. Since version 1.1.0 hospital builds therefore **do not run pending detectors**; doctors see only the validated *Study triage* result. Experimental detectors are never run in whole-study analysis.
+The public *Brain tumor* classifier has **pending** validation and over-calls tumors on local scanners. Since version 1.1.0 hospital builds therefore **do not run pending detectors**; doctors see only the validated *Study triage* result. Experimental detectors are never run in whole-study analysis. There are two pending detectors: the tumor classifier and the *Restricted diffusion* rule, which marks a possible recent infarct on the diffusion images with an outline and a volume (a rule, not a trained model; its first local figures are in the intended-use statement; not validated).
 
 - Switch: *Preferences → AI models → Show unvalidated (pending) detectors* (administrators only). The change applies to the next analysis without a restart, is stored in `<data dir>\settings.json` and is written to the audit log (who, when, old → new). While it is on, the AI-models page shows a warning badge. API: `GET` / `PUT /settings/ai` with an admin token; `/health` → `ai_settings` shows the current value and its source (`file`, `env` or `default`).
 - The initial value can be preset with `SENTINEL_SHOW_PENDING_DETECTORS` (§9); a value saved in the application wins over it.
+- Which pending detectors run when the switch is on can be limited per installation with `SENTINEL_PENDING_DETECTORS` (§9), a list of detector keys: `restricted_diffusion`, `tumor_class`. For a pilot of the restricted-diffusion rule set it to `restricted_diffusion`, so that the tumor classifier, which over-calls, stays off. Unset = both run.
 - Switch it on only with the written agreement of the clinic's clinical lead (for example for a research comparison during the pilot), and tell the radiologists.
 - **Head CT** in this release has no validated detector: with the switch off, a CT head study is accepted into the worklist but returned as *Needs review* with a note that no validated AI detector exists for it — the radiologist reads it as usual. With the switch on, the public hemorrhage classifier runs and its output is marked *pending validation*.
 
@@ -278,6 +279,7 @@ Set these for the server process (in a packaged build the desktop shell already 
 | `SENTINEL_MODEL_KEY_HEX` | unset: key from the licence's `model_key_secret`, else `model_key.bin` (+ machine fingerprint) | Raw AES key for encrypted model weights; overrides both other sources (vendor use only; §8.3) |
 | `SENTINEL_ENCRYPT_MODELS_AT_REST` | `1` in the installed Windows/macOS app (set by the desktop shell), `0` or unset otherwise | `1` = encrypt plaintext proprietary weights in place at start-up (verify before delete, rollback on failure; §8.3). Ignored with `SENTINEL_DEV_INSECURE=1` and inside a macOS `.app` bundle. Do not set by hand. |
 | `SENTINEL_SHOW_PENDING_DETECTORS` | `0` in hospital builds (`SENTINEL_HOSPITAL_BUILD=1`), else `1` | Initial value of *Show unvalidated (pending) detectors* (§5.5); `1` runs pending detectors such as the public tumor classifier. A value saved in *Preferences → AI models* (`settings.json`) takes precedence. |
+| `SENTINEL_PENDING_DETECTORS` | unset (every pending detector) | Comma-separated keys of the pending brain detectors this installation runs when *Show unvalidated (pending) detectors* is on: `restricted_diffusion`, `tumor_class` (§5.5). The others are never run. The variable never switches a pending detector on by itself. |
 | `SENTINEL_MODEL_DIR_OVERRIDE_<KEY>` | unset | Point one detector at another folder (vendor A/B tests only) |
 | `SENTINEL_DEFAULT_LANG` | `ru` | Report language for the optional folder watcher |
 | `OLLAMA_KEEP_ALIVE` (Ollama's own) | — | e.g. `24h` keeps Gemma loaded in RAM so the first report of the day is not slow |

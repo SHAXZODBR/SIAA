@@ -77,7 +77,8 @@ class ModelCard:
     classes: list[str]
     classes_localized: dict[str, dict[str, str]] = field(default_factory=dict)
     input_size: tuple = (224, 224)
-    backend: str = 'huggingface'         # 'huggingface' | 'xrv' | 'monai' | 'medgemma' | 'sam'
+    backend: str = 'huggingface'         # 'huggingface' | 'xrv' | 'monai' | 'medgemma' | 'sam' | 'rule'
+    #   'rule' = no weights: a fixed, versioned rule (identity = sha256 of its numbers)
     repo_id: Optional[str] = None
     fallback_repos: list[str] = field(default_factory=list)
     needs_download: bool = True
@@ -302,6 +303,44 @@ BRAIN_STROKE = ModelCard(
 )
 
 
+# A rule, not a trained model: bright on DWI and low on ADC (src/inference/dwi_lesion.py).
+# The first panel detector that names a finding, outlines it and measures it.
+BRAIN_RESTRICTED_DIFFUSION = ModelCard(
+    modality='brain_restricted_diffusion',
+    display_name='Restricted diffusion (DWI + ADC rule)',     # short: printed in the viewer corner and on every PDF
+    classes=['restricted_diffusion', 'no_restricted_diffusion'],
+    classes_localized={
+        'restricted_diffusion':    {'ru': 'Ограничение диффузии — подозрение на острый / подострый инфаркт',
+                                    'uz': 'Diffuziya cheklanishi — o‘tkir / o‘tkir osti infarktga shubha',
+                                    'en': 'Restricted diffusion — recent infarct suspected'},
+        'no_restricted_diffusion': {'ru': 'Очаг ограничения диффузии не найден (инфаркт не исключён)',
+                                    'uz': 'Diffuziya cheklanishi o‘chog‘i topilmadi (infarkt istisno qilinmagan)',
+                                    'en': 'No region of restricted diffusion found (does not exclude an infarct)'},
+    },
+    input_size=(448, 448),
+    backend='rule',
+    repo_id='',
+    fallback_repos=[],
+    needs_download=False,
+    download_size_mb=0,
+    citation='SIAA rule on trace DWI (b ~ 1000) and the ADC map; region = ADC <= 620 x 10^-6 mm2/s and bright on DWI',
+    modality_dicom_tags=['MR', 'MRI'],
+    body_part_dicom_tags=['BRAIN', 'HEAD'],
+    tier='beta',
+    fine_tunable=False,
+    license='proprietary',
+    sequences_required=['DWI', 'ADC'],
+    validation_status='pending',
+    notes=(
+        'Rule, no trained weights. Local evidence of 2026-12-01 on 541 brain MRI studies of one clinic and one '
+        'scanner family, reference = the report wording: 14 of 16 recent infarcts flagged (95% CI 0.64-0.97), '
+        '46 of 486 studies without a priority finding flagged (9.5%), 1 of 18 old infarcts flagged. '
+        'Not a locked radiologist-confirmed set; the outline and the volume have not been checked by a '
+        'radiologist; restricted diffusion is not only infarct. Pending validation.'
+    ),
+)
+
+
 # ============================================================================
 # REPORT-GENERATION MODELS (vision-language) — also brain-focused
 # ============================================================================
@@ -519,6 +558,7 @@ REGISTRY: dict[str, ModelCard] = {
     'brain_dementia':      BRAIN_DEMENTIA,
     'brain_stroke':        BRAIN_STROKE,
     'brain_triage':        BRAIN_TRIAGE,
+    'brain_restricted_diffusion': BRAIN_RESTRICTED_DIFFUSION,
     'report_brain_vqa':    MEDGEMMA_BRATS,
     # Chest (multi-model — TorchXRayVision multilabel + dedicated binary classifiers)
     'chest':               CHEST,
@@ -612,7 +652,39 @@ def get_model(modality_key: str, device: str = 'cpu') -> Optional[dict]:
     return entry
 
 
+class _RulePredictor:
+    """A versioned rule in the place a model's predictor has: called with the canonical
+    DWI / ADC arrays (dwi_lesion.detect_arrays), identified by the sha256 of its numbers."""
+    multi_label = False
+    activation = None
+    source_path = None
+
+    def __init__(self):
+        from src.inference import dwi_lesion
+        self._detect = dwi_lesion.detect_arrays
+        self.rule_version = dwi_lesion.RULE_VERSION
+        self.rule_sha256 = dwi_lesion.rule_fingerprint()
+        self.weights_source = f'built-in rule {self.rule_version}'
+
+    def __call__(self, dwi8, adc8=None, z_dwi=None, z_adc=None):
+        if adc8 is None or z_dwi is None or z_adc is None:
+            raise TypeError('the restricted-diffusion rule needs the DWI and ADC stacks of a whole study, '
+                            'not a single image')
+        return self._detect(dwi8, adc8, z_dwi, z_adc)
+
+
+def _build_rule_predictor(card: ModelCard, device: str):
+    try:
+        import scipy  # noqa: F401  (the rule's morphology and labelling)
+        predictor = _RulePredictor()
+    except Exception as e:
+        return None, False, f'rule not available: {type(e).__name__}: {e}'
+    return predictor, True, f'loaded from {predictor.weights_source}'
+
+
 def _build_predictor(card: ModelCard, device: str):
+    if card.backend == 'rule':
+        return _build_rule_predictor(card, device)
     if card.backend == 'xrv':
         return _build_xrv_predictor(card, device)
     if card.backend == 'huggingface':
@@ -1451,7 +1523,10 @@ def get_model_identity(modality_key: str) -> Optional[dict]:
         # Hash the files the loader actually read (HF-cache snapshot dir /
         # local dir / xrv weights file); the repo id is only a fallback.
         source_path = entry.get('source_path') or getattr(predictor, 'source_path', None)
-        for cand in (source_path, source):
+        rule_sha = getattr(predictor, 'rule_sha256', None)
+        if rule_sha:
+            sha12 = rule_sha[:12]          # a rule has no weights: its numbers are its identity
+        for cand in (() if rule_sha else (source_path, source)):
             if not cand:
                 continue
             try:

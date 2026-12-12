@@ -88,6 +88,15 @@ class Finding(BaseModel):
     status: Optional[str] = None        # validated | pending | experimental
     detector: Optional[str] = None      # registry / panel detector key
     sequence_used: Optional[str] = None
+    # A detector that localises and measures (today: the restricted-diffusion rule).
+    #   image_base64   the slice the finding lies on, as the detector saw it (PNG data-URI)
+    #   heatmap_base64 the outline as a transparent layer of the same size
+    #   measurements   {volume_ml, total_volume_ml, n_regions, max_diameter_mm, adc_mean,
+    #                   slice_index (1-based, from the lowest slice), slice_count, image_number?}
+    #   score_kind     'rule' = confidence is 1.0 / 0.0 (found / not found), NOT a probability
+    image_base64: str = ''
+    measurements: Optional[dict] = None
+    score_kind: Optional[str] = None
 
 
 class AnalysisResponse(BaseModel):
@@ -626,6 +635,12 @@ async def lifespan(app: FastAPI):
         logger.error(f"Encryption at rest step crashed: {e}")
     _ai = get_ai_settings()
     logger.info(f"AI settings: show_pending_detectors={_ai['show_pending_detectors']} (source: {_ai['source']})")
+    try:
+        _excluded = _excluded_pending_detectors()
+        if _excluded:
+            logger.info(f"SENTINEL_PENDING_DETECTORS: pending panel detectors never run here: {sorted(_excluded)}")
+    except Exception as e:
+        logger.warning(f"SENTINEL_PENDING_DETECTORS could not be read: {e}")
 
     # Warm the brain panel so /health can report real load status (and the
     # first study of the day is not the one that pays the load cost). The
@@ -2271,7 +2286,9 @@ def _generate_report(findings: list[dict], language: str, modality: str,
             findings=[
                 {'class_name': f.get('class_name'), 'confidence': f.get('confidence'),
                  'location': f.get('location', ''), 'positive': f.get('positive'),
-                 'status': f.get('status'), 'detector': f.get('detector')}
+                 'status': f.get('status'), 'detector': f.get('detector'),
+                 # numbers of a measuring detector (never image bytes)
+                 **({'measurements': f['measurements']} if isinstance(f.get('measurements'), dict) else {})}
                 for f in findings
             ],
             language=language,
@@ -2581,8 +2598,8 @@ async def analyze_auto(
             raise HTTPException(status_code=400, detail="Invalid or corrupt DICOM file")
 
         # Decide which model to use
-        if force_modality and force_modality in REGISTRY:
-            modality_key = force_modality
+        if force_modality and force_modality in REGISTRY and REGISTRY[force_modality].backend != 'rule':
+            modality_key = force_modality       # (a rule needs a whole study, never one file)
         else:
             modality_key = _route_single_file(
                 study.modality, study.body_part,
@@ -2942,15 +2959,40 @@ def _is_brain_mr(hdr: dict) -> bool:
     return any(is_brain_text(t) is True for t in texts)
 
 
+def _excluded_pending_detectors(env: Optional[dict] = None) -> set[str]:
+    """Pending panel detectors this installation never runs, whatever the AI setting says.
+
+    SENTINEL_PENDING_DETECTORS (system environment, set by the vendor) is an allow-list of
+    panel detector keys, e.g. 'restricted_diffusion': when the administrator switches
+    pending detectors on, ONLY the listed ones run. It exists because 'pending' covers
+    detectors of very different standing: the restricted-diffusion rule has measured local
+    evidence, the public tumour classifier is known to over-call. Unset or empty = every
+    pending detector (the behaviour before 2026-12). Unknown names are ignored with a warning;
+    a list that names no pending detector excludes them all."""
+    raw = (os.environ if env is None else env).get('SENTINEL_PENDING_DETECTORS')
+    if raw is None or not str(raw).strip():
+        return set()
+    from src.inference.brain_analysis import DETECTORS
+    pending = {d.key for d in DETECTORS if d.status == 'pending'}
+    wanted = {t.strip() for t in str(raw).split(',') if t.strip()}
+    unknown = sorted(wanted - pending)
+    if unknown:
+        logger.warning(f"SENTINEL_PENDING_DETECTORS names no pending panel detector: {unknown} "
+                       f"(pending detectors: {sorted(pending)})")
+    return pending - wanted
+
+
 def _hidden_brain_detectors(show_pending: bool) -> set[str]:
     """Panel detector keys switched off by the AI setting (D1): every detector
     whose STATIC status is 'pending' when pending detectors are hidden.
     (A triage model downgraded to 'pending' at run time because its eval did
-    not pass the gate keeps running — its findings already say 'pending'.)"""
+    not pass the gate keeps running — its findings already say 'pending'.)
+    Detectors excluded by SENTINEL_PENDING_DETECTORS are not "hidden by the
+    setting": they are not part of this installation's panel at all."""
     if show_pending:
         return set()
     from src.inference.brain_analysis import DETECTORS
-    return {d.key for d in DETECTORS if d.status == 'pending'}
+    return {d.key for d in DETECTORS if d.status == 'pending'} - _excluded_pending_detectors()
 
 
 def _run_brain_panel(file_paths: list[Path], include_experimental: bool,
@@ -2972,8 +3014,14 @@ def _run_brain_panel(file_paths: list[Path], include_experimental: bool,
         if include_experimental:
             allowed.add('experimental')
         kwargs['detector_statuses'] = allowed
+    excluded = _excluded_pending_detectors()
+    if excluded and 'skip_detectors' in params:
+        kwargs['skip_detectors'] = excluded          # never run, never loaded
     with state.inference_lock:
         result = analyze_brain_study(file_paths, **kwargs)
+    if excluded and result.get('coverage'):
+        result['coverage'] = [{**c, 'wired': False, 'excluded': True} if c.get('key') in excluded else c
+                              for c in result['coverage']]
     return _apply_detector_visibility(result, _hidden_brain_detectors(show_pending))
 
 
@@ -3145,9 +3193,11 @@ def _analyze_study_sync(file_paths: list[Path], hdr: dict, language: str,
 
         model_keys = {d.key: d.model_key for d in DETECTORS}
         # Panel findings already carry status/detector/positive/sequence_used.
-        # The panel does not localise a lesion — location stays empty rather
-        # than a made-up region.
-        findings = [{**f, 'heatmap_base64': '', 'location': ''} for f in result.get('findings', [])]
+        # Only a detector that localises (the restricted-diffusion rule) brings its own
+        # slice image, outline layer and measurements; for every other finding the image
+        # fields stay empty. 'location' (an anatomical region name) is never made up.
+        findings = [{'heatmap_base64': '', 'image_base64': '', **f, 'location': ''}
+                    for f in result.get('findings', [])]
         detectors_run = list(result.get('detectors_run', []))
         identities = [get_model_identity(model_keys[d]) for d in detectors_run if d in model_keys]
         overall = result.get('overall_assessment') or {
@@ -3312,6 +3362,56 @@ def _preview_exists(path: Optional[str]) -> bool:
     return bool(path) and Path(path).is_file()
 
 
+# A finding's own layers (slice image, outline) are kept the way the study preview is: PNG files
+# in DATA_DIR/previews, named after the study, with their sha256 inside the persisted finding.
+# The findings JSON in the database never holds image bytes.
+_FINDING_LAYERS = (('image_base64', 'image'), ('heatmap_base64', 'outline'))
+_FINDING_LAYER_NAME = re.compile(r'[A-Za-z0-9_-]{1,64}\.f\d{1,3}\.(?:image|outline)\.png')
+
+
+def _findings_for_storage(study_id: str, findings: Optional[list]) -> list[dict]:
+    """A copy of the findings without image bytes; each layer that was written to disk leaves
+    '<kind>_file' and '<kind>_sha256'. The response's own findings are not touched."""
+    out = []
+    for i, f in enumerate(findings or []):
+        g = dict(f) if isinstance(f, dict) else f
+        if isinstance(g, dict):
+            for field_name, kind in _FINDING_LAYERS:
+                uri = g.get(field_name)
+                g[field_name] = ''
+                if not (isinstance(uri, str) and uri.startswith(_DATA_URI_PNG)):
+                    continue
+                try:
+                    png = base64.b64decode(uri[len(_DATA_URI_PNG):], validate=True)
+                    if not png:
+                        continue
+                    _ensure_private_dir(PREVIEWS_DIR)
+                    name = f"{study_id}.f{i}.{kind}.png"
+                    _write_private(PREVIEWS_DIR / name, png)
+                    g[f'{kind}_file'] = name
+                    g[f'{kind}_sha256'] = hashlib.sha256(png).hexdigest()
+                except Exception as e:
+                    logger.warning(f"Finding layer ({kind}) of study {study_id} not persisted: {e}")
+        out.append(g)
+    return out
+
+
+def _findings_from_storage(findings: Optional[list]) -> list:
+    """Put the persisted layers back as data-URIs (empty when pruned, missing or changed on disk)
+    and drop the storage fields."""
+    out = []
+    for f in findings or []:
+        g = dict(f) if isinstance(f, dict) else f
+        if isinstance(g, dict):
+            for field_name, kind in _FINDING_LAYERS:
+                name = g.pop(f'{kind}_file', None)
+                sha = g.pop(f'{kind}_sha256', None)
+                if isinstance(name, str) and _FINDING_LAYER_NAME.fullmatch(name):
+                    g[field_name] = _load_preview(str(PREVIEWS_DIR / name), sha) or ''
+        out.append(g)
+    return out
+
+
 def _preview_retention_days() -> int:
     raw = os.environ.get('SENTINEL_PREVIEW_RETENTION_DAYS')
     if raw is None or not raw.strip():
@@ -3353,8 +3453,9 @@ def prune_previews(retention_days: Optional[int] = None) -> dict:
 
 def _persist_analysis(resp: dict, hdr: dict, user: dict, inference_time_ms: int) -> bool:
     """studies + ai_results rows for the worklist / GET /study. The preview
-    PNG goes to DATA_DIR/previews (path + sha256 on the row); heatmaps are not
-    persisted (findings carry heatmap_base64='')."""
+    PNG goes to DATA_DIR/previews (path + sha256 on the row). A finding's own
+    layers (slice image, outline) go there too (_findings_for_storage); the
+    findings JSON in the database never holds image bytes."""
     from src.inference.auth_routes import db
 
     try:
@@ -3386,7 +3487,8 @@ def _persist_analysis(resp: dict, hdr: dict, user: dict, inference_time_ms: int)
         preview_path, preview_sha = _save_preview(resp['study_id'], resp.get('preview_base64'))
         db.save_ai_result(
             study_id=resp['study_id'],
-            findings_json=json.dumps(resp.get('findings') or [], ensure_ascii=False),
+            findings_json=json.dumps(_findings_for_storage(resp['study_id'], resp.get('findings')),
+                                     ensure_ascii=False),
             inference_time_ms=inference_time_ms,
             model_version=model_version,
             is_normal=False,
@@ -3606,7 +3708,7 @@ def get_study_detail(
         ai_result = {
             'result_id': ai_row.get('id'),
             'study_id': study_id,
-            'findings': ai_row.get('findings') or [],
+            'findings': _findings_from_storage(ai_row.get('findings')),
             'model_identity': ai_row.get('model_identity') or [],
             'overall': overall,
             'overall_assessment': overall,

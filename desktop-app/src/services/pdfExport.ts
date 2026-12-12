@@ -21,6 +21,7 @@
 import type { Finding, ModelIdentity, Lang } from '../types';
 import { translateFinding, translateLocation, findingUrgency, statusWord } from './findingTranslations';
 import { translate } from '../i18n';
+import { isRuleScore, measurementLine } from './findingMeasure';
 import { PRODUCT_NAME, VENDOR_NAME, VENDOR_SITE } from './appInfo';
 
 export interface PDFReportData {
@@ -215,18 +216,23 @@ function buildSinglePagePDFHTML(data: PDFReportData): string {
               const conf = Math.round(f.confidence * 100);
               const urgency = findingUrgency(f);
               const color = urgency === 'review' ? '#dc2626' : urgency === 'unvalidated' ? '#d97706' : '#94a3b8';
+              // A rule has no score: no bar and no percentage. What it measured goes in the last column.
+              const rule = isRuleScore(f);
+              const measured = rule && f.positive
+                ? measurementLine(f.measurements, lang, (key, vars) => translate(lang, key, vars))
+                : '';
               return `
                 <tr>
                   <td class="finding-name">${escapeHtml(translateFinding(f.className, lang))}
                     <span class="finding-flag" style="color:${color};">· ${f.positive ? L.flagged : L.notFlagged}</span></td>
                   <td class="finding-status">${escapeHtml(statusWord(f.status, lang))}</td>
-                  <td class="finding-bar-cell">
+                  <td class="finding-bar-cell">${rule ? '' : `
                     <div class="bar-bg">
                       <div class="bar-fill" style="width:${conf}%;background:${color};"></div>
-                    </div>
+                    </div>`}
                   </td>
-                  <td class="finding-conf">${conf}%</td>
-                  <td class="finding-loc">${escapeHtml(translateLocation(f.location || '', lang))}</td>
+                  <td class="finding-conf">${rule ? '—' : `${conf}%`}</td>
+                  <td class="finding-loc">${escapeHtml(measured || translateLocation(f.location || '', lang))}</td>
                 </tr>`;
             })
             .join('')}

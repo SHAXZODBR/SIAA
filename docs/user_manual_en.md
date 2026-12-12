@@ -1,6 +1,6 @@
 # SIAA — Sentinel Medical AI · User Manual for Radiologists
 
-Version 1.1.0 (desktop app and AI server) · Document revision 2026-11
+Version 1.1.0 (desktop app and AI server) · Document revision 2026-12
 
 ---
 
@@ -12,7 +12,7 @@ It is **not** a diagnostic device and it is **not** a replacement for a radiolog
 
 - **A radiologist reads and signs every study.** The AI output is advisory. The signed report is the radiologist's, not the AI's.
 - **The AI never certifies a scan as normal.** When no finding is flagged, the screen says *"No finding flagged by AI — NOT a normal read"*. The AI only checks for the finding types listed in the Findings tab; anything else is invisible to it.
-- **Only one detector is validated on local patients** (the *study triage* detector). The *brain tumor* detector is a public model whose validation on this clinic's population is still pending — it is known to over-call tumors. **Since version 1.1.0 such unvalidated (pending) detectors are switched off by default**; you see their results only if your administrator has switched them on (§6.3).
+- **Only one detector is validated on local patients** (the *study triage* detector). The *brain tumor* detector is a public model whose validation on this clinic's population is still pending — it is known to over-call tumors. **Since version 1.1.0 such unvalidated (pending) detectors are switched off by default**; you see their results only if your administrator has switched them on (§6.3). A second pending detector, the *restricted diffusion* rule, marks a possible recent infarct on the diffusion images with an outline and a volume; it has first local figures but is not validated either (§6.3).
 - The software has not been certified as a medical device by the Ministry of Health of the Republic of Uzbekistan or by any other regulator. Use it under the clinic's own clinical governance.
 
 Everything runs offline on the clinic PC. No image, report or patient identifier leaves the machine.
@@ -97,16 +97,17 @@ Every result starts with the same notice: *"AI triage assistant. It flags only t
 
 Below the card: number of flagged findings, inference time and the decision **threshold** (0.50).
 
-### 6.3 The two brain detectors in this build
+### 6.3 The three brain detectors in this build
 
 | Detector | Status badge | What it does | Known limits |
 |---|---|---|---|
 | **Study triage — normal vs abnormal (local)** | **Validated** | Trained and tested on studies from a Tashkent hospital. Averages the abnormal-probability over 5 central axial slices; flags the study when the mean is ≥ 0.50. | Study-level sensitivity 0.90 and specificity 0.47 on 178 held-out local patients. In other words: about 1 in 10 abnormal studies is **not** flagged, and about half of normal studies **are** flagged. It prioritises; it does not diagnose, localise, or rule out. |
 | **Brain tumor (glioma / meningioma / pituitary)** | **Pending validation** | Public 2D classifier trained on a Kaggle brain-tumor dataset; runs on one central slice. | **Over-calls tumors** on local scanners: many "Suspected glioma / meningioma" flags are false positives. Its "No tumor detected" line is likewise unverified. Treat every tumor flag as a prompt to look, never as a finding. |
+| **Restricted diffusion — recent infarct suspected (DWI + ADC rule)** | **Pending validation** | A fixed rule, not a trained model. It marks regions that are bright on the diffusion image (DWI, b ≈ 1000) and low on the ADC map (at most 620 × 10⁻⁶ mm²/s), from 0.1 ml. It shows the DWI slice with a red outline and gives the volume, the largest size in the slice and the number of the DWI image. | First local figures, judged by the wording of the reports of 541 studies of one clinic: 14 of 16 recent infarcts were marked, and about 1 study in 10 without a serious finding was marked too. With 16 infarcts the true rate lies anywhere between about 64 % and 97 %. **No radiologist has checked the outlines.** The outline is often smaller than the lesion, so the volume is a lower estimate. False marks are small and typical: the midline of the brainstem, the frontal skull base, the surface of the brain. The lowest brainstem is not searched. Restricted diffusion is not only infarct. Its line "No region of restricted diffusion found" does not exclude an infarct. |
 
-**Pending detectors are hidden by default.** In this release the *Brain tumor* detector (and any other *pending* detector) does **not run** unless an administrator has switched on *Preferences → AI models → Show unvalidated (pending) detectors*. With the default setting the Findings tab and the models list show only the validated *Study triage* result, and PDFs carry only that detector. Only a user with the **admin** role can change the setting; it applies to the next analysis, is recorded in the audit log, and while it is on the AI-models page shows a warning badge. If you see a *Brain tumor* card, the setting is on — treat that card as described in the table above. Ask your administrator if you are unsure which setting your clinic uses.
+**Pending detectors are hidden by default.** In this release the two *pending* detectors (*Brain tumor* and *Restricted diffusion*) do **not run** unless an administrator has switched on *Preferences → AI models → Show unvalidated (pending) detectors*. With the default setting the Findings tab and the models list show only the validated *Study triage* result, and PDFs carry only that detector. Only a user with the **admin** role can change the setting; it applies to the next analysis, is recorded in the audit log, and while it is on the AI-models page shows a warning badge. If you see a *Brain tumor* or a *Restricted diffusion* card, the setting is on — treat that card as described in the table above. The vendor can set up an installation so that only some of the pending detectors run. Ask your administrator if you are unsure which setting your clinic uses.
 
-Detectors marked **Experimental** (ischemic stroke on DWI, cerebral atrophy) exist in the software but are **not run** for whole-study analysis in this build. Hemorrhage, white-matter disease and hydrocephalus detection are not implemented.
+Detectors marked **Experimental** (a public ischemic-stroke classifier on DWI, cerebral atrophy) exist in the software but are **not run** for whole-study analysis in this build. Hemorrhage, white-matter disease and hydrocephalus detection are not implemented.
 
 ### 6.4 Badges on each finding card
 
@@ -118,13 +119,13 @@ Each card carries **two badges**:
    - **NOT FLAGGED** — the detector did not fire.
 2. **Validation status** of the detector — **Validated** (green), **Pending validation** (amber), **Experimental** (grey).
 
-The card also shows the detector, the MRI sequence used, the raw class and the confidence. A confidence of, say, 0.92 from a *pending* detector is still an unvalidated flag.
+The card also shows the detector, the MRI sequence used, the raw class and the confidence. A confidence of, say, 0.92 from a *pending* detector is still an unvalidated flag. The *Restricted diffusion* card shows no confidence, because a rule has no score: it shows what was measured (volume, largest size in the slice, number of the DWI image) and a reminder to check the place and the size yourself.
 
 ### 6.5 Models list
 
 At the bottom: the display name, a 12-character fingerprint (SHA-256) and the status of each model that ran, plus the AI-server version. The same identity is printed on every PDF, so a report can always be traced to the exact model release.
 
-The brain panel does **not** draw lesion heat-maps or locations; the viewer shows the analysed slice only.
+Only the *Restricted diffusion* finding has a place. While it is the flagged finding, or when you click its card, the viewer shows the DWI slice of its largest region with a red outline; key **H** hides the outline and returns to the analysed slice. The other detectors do **not** draw lesion heat-maps or locations: for them the viewer shows the analysed slice only.
 
 ### 6.6 Your reading (pilot check)
 

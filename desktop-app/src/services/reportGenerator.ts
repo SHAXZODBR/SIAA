@@ -7,7 +7,8 @@
 
 import type { Finding, AIResult } from '../types';
 import { translateFinding, findingUrgency } from './findingTranslations';
-import { formatDate } from '../i18n';
+import { formatDate, translate } from '../i18n';
+import { isRuleScore, measurementLine } from './findingMeasure';
 
 interface ReportTemplate {
   clinicalIndication: string;
@@ -303,6 +304,17 @@ export function generateReport(
   // Description — one sentence per finding, with confidence
   const descriptions: string[] = [];
   for (const finding of positives) {
+    if (isRuleScore(finding)) {
+      // A rule has no confidence: say what it measured and that it is not validated, nothing more.
+      const measured = measurementLine(finding.measurements, language, (key, vars) => translate(language, key, vars));
+      const note = {
+        ru: 'Отмечено правилом ИИ, которое не валидировано; наличие, локализация и размеры требуют подтверждения рентгенологом.',
+        uz: 'Tasdiqlanmagan AI qoidasi belgilagan; mavjudligi, joylashuvi va o‘lchamlari rentgenolog tomonidan tasdiqlanishi kerak.',
+        en: 'Marked by an AI rule that is not validated; its presence, location and size must be confirmed by the radiologist.',
+      }[language];
+      descriptions.push(`${translateFinding(finding.className, language)}${measured ? `: ${measured}` : ''}. ${note}`);
+      continue;
+    }
     const conf = Math.round(finding.confidence * 100);
     const locTranslated = translateLocation(finding.location, language);
     const tpl = FINDING_DESCRIPTIONS[finding.className];
