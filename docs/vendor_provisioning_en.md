@@ -33,6 +33,8 @@ fingerprint (64 hex)  ──────────►  packaging/provision_cli
 | Clinic-flavour installer | GitHub Actions → **Build installers** → **Run workflow** with `include_validated_model` **unticked** → artifact `sentinel-windows-x64-NO-VALIDATED-MODEL` | download it immediately: artifacts expire after 1 day |
 | Ledger folder | `data/licenses/` (git-ignored) | created by the tool on first use |
 
+After any change to accounts, the licence, model encryption or packaging, rehearse the whole delivery against the program taken out of the built installer before a clinic gets it: `packaging/rehearse_delivery.py` (`--help` shows the commands that take the program out of the macOS installer). It makes a licence and a model for the build Mac in a scratch folder, checks sign-in, accounts, recovery, licence, import, one analysis and the refusal of a model made for another machine, and writes nothing into the ledger.
+
 ---
 
 ## 3. Step 1 — get the fingerprint from the clinic

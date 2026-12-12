@@ -1371,3 +1371,31 @@ def test_admin_guides_describe_published_release_refusal_and_newest_model_gate()
         tail = tail[tail.index("\n## 13. "):]
         for frag in (*markers[lang], "MODEL_BUNDLE_ALLOW_OLDER", "--require-newest"):
             assert frag in tail, (lang, frag)
+
+
+# ─── packaging/rehearse_delivery.py: the delivery rehearsal run against a built installer ───
+
+def test_delivery_rehearsal_tool_explains_itself_and_starts_nothing():
+    """--help must work on any machine (no model, no backend, no vendor key) and name what the
+    tool needs; a run without arguments must refuse before it touches anything."""
+    tool = PACKAGING / "rehearse_delivery.py"
+    r = subprocess.run([sys.executable, str(tool), "--help"], capture_output=True, text=True, timeout=120)
+    assert r.returncode == 0, r.stderr[-400:]
+    for flag in ("--backend-dir", "--work", "--study", "--exe"):
+        assert flag in r.stdout, flag
+    r = subprocess.run([sys.executable, str(tool)], capture_output=True, text=True, timeout=120)
+    assert r.returncode == 2 and "--backend-dir" in r.stderr
+
+
+def test_delivery_rehearsal_never_touches_the_repository_or_the_users_own_files():
+    """The rehearsal runs the real provisioning tool with the real vendor key, so it must keep
+    everything it writes inside its own work folder: a scratch ledger, a scratch HOME (the
+    developer licence of the machine is not read), and an explicit models folder (the import and
+    encryption at rest must never fall back to the repository's own models)."""
+    src = _text("packaging/rehearse_delivery.py")
+    assert src.count('"--ledger", os.path.join(WORK, "ledger.csv")') == 2          # both deliveries
+    assert '"HOME": HOME' in src and 'HOME = os.path.join(WORK, "home")' in src
+    assert 'env["SENTINEL_MODELS_DIR"] = models' in src and "empty_models" in src
+    assert "GOOGLE_AI_KEY" in src                                                   # never passed on
+    # what it prints: PASS / FAIL lines only, never the one-time passwords it reads
+    assert "print(first_pw" not in src and "print(mp.group" not in src and "print(fp" not in src

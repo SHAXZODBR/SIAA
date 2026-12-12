@@ -27,7 +27,7 @@ Owners: **V** = vendor, **C** = clinic (pilot lead / head of department), **IT**
 - [ ] **V + IT** — Run the Windows installer. For per-clinic model delivery this is the installer flavour without the validated model (artifact name ending in `-NO-VALIDATED-MODEL`). Accept the medical disclaimer.
 - [ ] **IT** — First start: find the one-time admin password in the log (`<data dir>\logs\`, banner *FIRST-RUN ADMIN ACCOUNT CREATED*), log in, change it at once. Store it in the clinic's password safe.
 - [ ] **IT** — First-run wizard: language, clinic name (printed on every PDF), AI server `http://127.0.0.1:8000`, support contact.
-- [ ] **IT** — One personal account per radiologist (role *radiologist*); no shared accounts. Each user changes the temporary password at first login.
+- [ ] **IT** — In *Preferences → Accounts*: one personal account per radiologist (role *Radiologist*), no shared accounts; a second administrator account for a deputy. Each user changes the temporary password at first login. When a person leaves, switch their account off the same day.
 - [ ] **IT** — Data directory path noted (from `/health` → `data_dir`) and the first backup job configured.
 
 ## 4. Machine fingerprint
