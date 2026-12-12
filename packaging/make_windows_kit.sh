@@ -24,7 +24,9 @@ set -euo pipefail
 
 REPO="$(cd "$(dirname "$0")/.." && pwd)"
 KIT="${KIT:-/Users/shakhzodbtr/Desktop/Siaa_ai/SIAA_Windows_Kit}"
-DEMO_SRC="${DEMO_SRC:-/Users/shakhzodbtr/Desktop/Siaa_ai/brain_studies_keep/1.3.12.2.1107.5.2.53.190296.30000026071806470847700000031}"
+# The demo study's folder name is a study identifier, so it is not written in this file:
+# set DEMO_SRC, or keep the path in the untracked one-line file tests/.local_study_dir.
+DEMO_SRC="${DEMO_SRC:-$(cat "$REPO/tests/.local_study_dir" 2>/dev/null || true)}"
 DEMO_DCM="${DEMO_DCM:-/Users/shakhzodbtr/Desktop/SIAA_demo_Brain_MRI.dcm}"
 PY="${PYTHON:-/Users/shakhzodbtr/venv/bin/python}"
 
@@ -41,6 +43,7 @@ for need in brain_triage_finetuned/MANIFEST.json brain_triage_finetuned/model.sa
     [ -f "$KIT/models/$need" ] || die "staged models incomplete: $KIT/models/$need missing"
 done
 ls "$KIT"/models/xrv/*.pt >/dev/null 2>&1 || die "staged models incomplete: $KIT/models/xrv/*.pt missing"
+[ -n "$DEMO_SRC" ] || die "set DEMO_SRC to the demo study folder (or write its path into tests/.local_study_dir)"
 [ -d "$DEMO_SRC" ] || die "demo study not found: $DEMO_SRC"
 
 HEAD_SHA="$(git -C "$REPO" rev-parse --short HEAD)"

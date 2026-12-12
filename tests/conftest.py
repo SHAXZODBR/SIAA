@@ -32,11 +32,19 @@ os.environ["SENTINEL_ADMIN_PASSWORD"] = "Test-Admin-Pass-2026"
 os.environ["DEV_BYPASS_LICENSE"] = "1"
 os.environ.pop("SENTINEL_REQUIRE_AUTH", None)
 
-STUDY_DIR = Path(os.environ.get(
-    "SENTINEL_TEST_STUDY_DIR",
-    "/Users/shakhzodbtr/Desktop/Siaa_ai/brain_studies_keep/"
-    "1.3.12.2.1107.5.2.53.190296.30000026071806470847700000031",
-))
+def _local_study_dir() -> str:
+    """A developer's own brain MR study, for the tests that need real pixels. The name of its
+    folder is a study identifier, so it is never written into this repository: the path comes
+    from SENTINEL_TEST_STUDY_DIR or from the untracked one-line file tests/.local_study_dir.
+    Without either, those tests are skipped."""
+    try:
+        return (Path(__file__).with_name(".local_study_dir").read_text(encoding="utf-8").strip()
+                or "/nonexistent")
+    except OSError:
+        return "/nonexistent"
+
+
+STUDY_DIR = Path(os.environ.get("SENTINEL_TEST_STUDY_DIR") or _local_study_dir())
 CHEST_FIXTURE = REPO / "data" / "test_dicoms" / "chest" / "chest_000.dcm"
 
 
@@ -61,8 +69,8 @@ def study_files() -> list[tuple]:
     """Multipart parts for POST /analyze/study — every .dcm of the real study."""
     paths = study_dcm_paths()
     if not paths:
-        pytest.skip(f"brain MR study not available at {STUDY_DIR} "
-                    "(set SENTINEL_TEST_STUDY_DIR)")
+        pytest.skip("brain MR study not available "
+                    "(set SENTINEL_TEST_STUDY_DIR or write its path into tests/.local_study_dir)")
     return [("files", (p.name, p.read_bytes(), "application/dicom")) for p in paths]
 
 

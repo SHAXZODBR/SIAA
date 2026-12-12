@@ -90,3 +90,6 @@ license.dat
 
 # written by packaging/make_constraints.py during a build
 constraints-ci.txt
+
+# Path of a developer's own study for the tests (its folder name is a study identifier)
+tests/.local_study_dir

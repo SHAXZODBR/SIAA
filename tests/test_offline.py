@@ -74,7 +74,7 @@ def test_health_200_with_local_models(probe):
     assert h["models"]["brain_tumor_class"]["loaded"] is True, h["models"]
 
 
-@pytest.mark.skipif(not STUDY_DIR.is_dir(), reason=f"brain MR study not available at {STUDY_DIR}")
+@pytest.mark.skipif(not STUDY_DIR.is_dir(), reason="brain MR study not available")
 def test_analyze_study_offline_returns_validated_triage(probe):
     a = probe["analyze"]
     assert a is not None and a["status"] == 200, a

@@ -226,7 +226,7 @@ def test_build_set_select_studies_filters_and_prefixes():
     assert dropped["index error"] == 1 and dropped["not in index"] >= 1
 
 
-@pytest.mark.skipif(not STUDY_DIR.is_dir(), reason=f"brain MR study not available at {STUDY_DIR}")
+@pytest.mark.skipif(not STUDY_DIR.is_dir(), reason="brain MR study not available")
 def test_build_set_real_study_writes_pngs_and_studies_csv(tmp_path: Path):
     pid = "9900001"  # synthetic id — the matched CSV, not the DICOM header, decides the patient id
     matched = _write_csv(tmp_path / "matched.csv",
