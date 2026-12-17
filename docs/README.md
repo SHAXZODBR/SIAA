@@ -1,6 +1,6 @@
 # SIAA — Sentinel Medical AI · Documentation Index
 
-On-premise brain MRI decision-support software for clinics in Uzbekistan. Version 1.2.0 · docs revision 2026-12.
+On-premise brain MRI decision-support software for clinics in Uzbekistan. Version 1.2.1 · docs revision 2026-12.
 
 All hospital-facing documents exist in three languages: Russian (`_ru`), Uzbek in Latin script (`_uz`) and English (`_en`). The Russian and Uzbek files each carry a note asking a practising radiologist to review the clinical terminology before use.
 

@@ -1,6 +1,6 @@
 import React, { useState, useEffect } from 'react';
 import { useAppStore } from '../store/appStore';
-import { login, changePassword, describeApiError } from '../services/api';
+import { login, changePassword, changePasswordErrorKey, describeApiError } from '../services/api';
 import { useT, LANGS, langShort, langName } from '../i18n';
 import { PRODUCT_NAME, getAppVersion } from '../services/appInfo';
 import BrandMark from './BrandMark';
@@ -218,6 +218,7 @@ function ChangePasswordForm() {
     setError('');
     if (newPassword.length < 8) { setError(t('login.passwordTooShort')); return; }
     if (newPassword !== confirm) { setError(t('login.passwordsDiffer')); return; }
+    if (newPassword === oldPassword) { setError(t('login.passwordUnchanged')); return; }
     setLoading(true);
     try {
       await changePassword(oldPassword, newPassword);
@@ -225,7 +226,7 @@ function ChangePasswordForm() {
     } catch (err) {
       const info = describeApiError(err);
       console.error('Change password failed:', info.code, info.detail);
-      setError(info.code === 'network' ? t('health.aiServerDown') : t('login.changeFailed'));
+      setError(t(changePasswordErrorKey(err)));
     } finally {
       setLoading(false);
     }

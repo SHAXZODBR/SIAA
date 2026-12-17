@@ -23,13 +23,13 @@ The build script checks all of this itself and prints the exact install command 
 
 This is the path a clinic takes on installation day, so doing it once on your laptop rehearses that day. You need none of the build tools of §0: only the laptop and a USB stick.
 
-1. ☐ Get the installer `Sentinel Medical AI Setup 1.2.0.exe` of the **clinic flavour** (no model inside): on GitHub open *Actions → Build installers →* the newest green run *→ Artifacts →* `sentinel-windows-x64-NO-VALIDATED-MODEL` and unpack the zip. The artifact is kept for **one day**; on the build Mac `packaging/ci_status.py artifacts --download <folder>` saves a copy.
+1. ☐ Get the installer `Sentinel Medical AI Setup 1.2.1.exe` of the **clinic flavour** (no model inside): on GitHub open *Actions → Build installers →* the newest green run *→ Artifacts →* `sentinel-windows-x64-NO-VALIDATED-MODEL` and unpack the zip. The artifact is kept for **one day**; on the build Mac `packaging/ci_status.py artifacts --download <folder>` saves a copy.
 2. ☐ Install it as in §2 and start it. Do §4 (first login, password change) and §5 (wizard). The red banner *the validated model failed to load* is **expected** at this point: this installer carries no model.
 3. ☐ *Preferences → License* shows the **machine fingerprint** (64 characters). Copy it as text and send it to the developer.
 4. ☐ The developer runs `packaging/provision_clinic.py` with that fingerprint (vendor provisioning guide, §4) and gives you a folder with `license.dat` and one `.zip`. Copy the folder to the laptop.
 5. ☐ *Preferences → License → Import license.dat* → restart the application → the page shows *Licensed*.
 6. ☐ *Preferences → AI models → Import model bundle* → choose the `.zip`. A notice shows the model identity; the red banner disappears; `http://127.0.0.1:8000/health` shows `"status": "ok"`.
-7. ☐ Continue with §3 (go offline) and §6 to §9 below. Skip §1: nothing is built on the laptop.
+7. ☐ Continue with §3 (go offline) and §6 to §9 below. Skip §1: nothing is built on the laptop. There is no kit on the laptop on this path, so bring the study for §6 with you: one de-identified brain MRI study folder, on the build Mac `~/SIAA_DATA/demo_video/studies/demo_01` (14 files, a tumour case). Copy it to the laptop and pick that folder in step 18; the expected result of step 20 is the same, one finding with status **Validated**.
 
 If step 6 answers *This bundle does not match this computer’s licence key*, either the licence of step 5 is not the one from the same folder, or the fingerprint sent in step 3 was not this laptop's: repeat steps 3 to 6.
 
@@ -42,7 +42,7 @@ If step 6 answers *This bundle does not match this computer’s licence key*, ei
    powershell -ExecutionPolicy Bypass -File packaging\build_windows.ps1
    ```
    Steps 0–7 print on screen and go to `packaging\build_windows.log`. The last step (installer compression) looks frozen for 10–20 min — it is not.
-4. ☐ It ends with `BUILD OK` and the installer path + size: `C:\SIAA\sentinel\desktop-app\release\Sentinel Medical AI Setup 1.2.0.exe` (expect ≈ 1.5–2 GB).
+4. ☐ It ends with `BUILD OK` and the installer path + size: `C:\SIAA\sentinel\desktop-app\release\Sentinel Medical AI Setup 1.2.1.exe` (expect ≈ 1.5–2 GB).
    Re-running the script is safe: finished steps are skipped.
 5. ☐ If it fails: it prints the step name, the last 40 log lines and **`>>> Send this file to the developer: C:\SIAA\sentinel\packaging\build_windows.log`** — send that file. Two known hiccups: *Cannot create symbolic link* during electron-builder → Windows Settings → *For developers* → **Developer Mode ON**, re-run; *node-gyp / MSBuild* errors → you have Node 24, install Node 20 LTS.
 
@@ -62,7 +62,7 @@ If step 6 answers *This bundle does not match this computer’s licence key*, ei
 10. ☐ Find the **one-time admin password**. `SENTINEL_ADMIN_PASSWORD` is not set by the app, so the server generated one and printed it once. Open in Notepad:
     `%APPDATA%\sentinel-medical-ai\logs\backend.log`  (= `C:\Users\<you>\AppData\Roaming\sentinel-medical-ai\logs\backend.log` — paste the `%APPDATA%\…` path into Explorer's address bar)
     and search for `FIRST-RUN ADMIN ACCOUNT CREATED`. The line `password: …` is it. The same banner is also in `%APPDATA%\sentinel-medical-ai\logs\sentinel_YYYY-MM-DD.log`.
-    Note: the installer also creates an empty `%APPDATA%\Sentinel Medical AI\` folder — ignore it; the real data folder is the lowercase, hyphenated `sentinel-medical-ai`.
+    Note: the data folder is the lowercase, hyphenated `sentinel-medical-ai`. An installer older than 1.2.1 also made an empty `%APPDATA%\Sentinel Medical AI\` folder — ignore it.
 11. ☐ Sign in as **`admin`** with that password.
 12. ☐ The **Change password** screen appears immediately (temporary password must be replaced). Set a new one (≥ 8 characters — the app rejects shorter ones) → you land in the setup wizard.
 

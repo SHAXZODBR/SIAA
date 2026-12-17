@@ -211,15 +211,29 @@ def main():
     check("administrator signs in with the one-time password", r.status_code == 200 and r.json().get("must_change_password") is True,
           f"HTTP {r.status_code}")
     tok = r.json()["access_token"]
+    refused = [requests.get(BASE + path, headers=auth(tok), timeout=30) for path in ("/studies", "/auth/users")]
+    check("the one-time password opens nothing but its own replacement",
+          [x.status_code for x in refused] == [403, 403]
+          and refused[0].json().get("detail") == "password_change_required"
+          and requests.get(BASE + "/auth/me", headers=auth(tok), timeout=30).status_code == 200,
+          str([x.status_code for x in refused]))
     admin_pw = "Rehearsal-Admin-" + os.urandom(4).hex()
     r = requests.post(BASE + "/auth/change_password", headers=auth(tok),
                       json={"old_password": first_pw, "new_password": "short"}, timeout=30)
     check("a 5-character password is refused", r.status_code == 400, f"HTTP {r.status_code}")
     r = requests.post(BASE + "/auth/change_password", headers=auth(tok),
+                      json={"old_password": first_pw, "new_password": first_pw}, timeout=30)
+    check("the one-time password again as the new one is refused",
+          r.status_code == 400 and r.json().get("detail") == "password_unchanged", f"HTTP {r.status_code}")
+    r = requests.post(BASE + "/auth/change_password", headers=auth(tok),
                       json={"old_password": first_pw, "new_password": admin_pw}, timeout=30)
-    check("administrator chooses a new password and stays signed in",
-          r.status_code == 200 and requests.get(BASE + "/auth/me", headers=auth(tok), timeout=30).status_code == 200,
+    one_time_tok, tok = tok, (r.json().get("access_token") if r.status_code == 200 else "")
+    check("administrator chooses a new password and goes on with a new session",
+          r.status_code == 200 and bool(tok)
+          and requests.get(BASE + "/auth/me", headers=auth(tok), timeout=30).status_code == 200,
           f"HTTP {r.status_code}")
+    check("the session opened with the one-time password has ended",
+          requests.get(BASE + "/auth/me", headers=auth(one_time_tok), timeout=30).status_code == 401)
 
     doc_pw = "Temp-" + os.urandom(5).hex()
     r = requests.post(BASE + "/auth/register", headers=auth(tok), timeout=30,
@@ -243,8 +257,16 @@ def main():
     dtok = r.json()["access_token"]
     doc_pw2 = "Doctor-Own-" + os.urandom(4).hex()
     r = requests.post(BASE + "/auth/change_password", headers=auth(dtok),
+                      json={"old_password": "not-the-password", "new_password": doc_pw2}, timeout=30)
+    check("a wrong current password is refused with its reason",
+          r.status_code == 400 and r.json().get("detail") == "wrong_password", f"HTTP {r.status_code}")
+    r = requests.post(BASE + "/auth/change_password", headers=auth(dtok),
                       json={"old_password": doc_pw, "new_password": doc_pw2}, timeout=30)
-    check("doctor chooses an own password", r.status_code == 200, f"HTTP {r.status_code}")
+    handed_over_tok, dtok = dtok, (r.json().get("access_token") if r.status_code == 200 else "")
+    check("doctor chooses an own password", r.status_code == 200 and bool(dtok), f"HTTP {r.status_code}")
+    check("a sign-in made with the handed-over password ends at that moment",
+          requests.get(BASE + "/auth/me", headers=auth(handed_over_tok), timeout=30).status_code == 401
+          and requests.get(BASE + "/auth/me", headers=auth(dtok), timeout=30).status_code == 200)
     check("doctor cannot open the account list",
           requests.get(BASE + "/auth/users", headers=auth(dtok), timeout=30).status_code == 403)
 
@@ -277,6 +299,12 @@ def main():
     check("server stops cleanly, nothing left behind", stop())
 
     # ── C. administrator recovery with the program closed ──────────────────────────────
+    elsewhere = os.path.join(WORK, "another_account")
+    out = subprocess.run([EXE, "--reset-admin-password"], capture_output=True, text=True, timeout=600,
+                         env={**backend_env(), "SENTINEL_DATA_DIR": elsewhere})
+    check("recovery in a folder without a database refuses and creates nothing",
+          out.returncode == 2 and "NOTHING RECOVERED" in out.stdout and not os.path.exists(elsewhere),
+          f"exit {out.returncode}")
     out = subprocess.run([EXE, "--reset-admin-password"], capture_output=True, text=True, env=backend_env(), timeout=600)
     mu = re.search(r"username:\s*(\S+)", out.stdout)
     mp = re.search(r"password:\s*(\S+)", out.stdout)
@@ -293,12 +321,14 @@ def main():
     admin_pw = "Rehearsal-Admin2-" + os.urandom(4).hex()
     r = requests.post(BASE + "/auth/change_password", headers=auth(tok),
                       json={"old_password": mp.group(1), "new_password": admin_pw}, timeout=30)
-    check("administrator chooses a new password after recovery", r.status_code == 200)
+    tok = r.json().get("access_token") if r.status_code == 200 else ""
+    check("administrator chooses a new password after recovery", r.status_code == 200 and bool(tok))
     audit = requests.get(BASE + "/audit/log", headers=auth(tok), params={"limit": 200}, timeout=30).json()
     rows = audit.get("entries") or audit.get("log") or audit.get("items") or (audit if isinstance(audit, list) else [])
     actions = {row.get("action") for row in rows}
-    wanted = {"register", "user_update", "user_reset_password", "login_refused", "admin_recovery"}
-    check("audit log holds every account action", wanted <= actions, ", ".join(sorted(wanted - actions)) or "all five present")
+    wanted = {"register", "user_update", "user_reset_password", "login_refused", "admin_recovery",
+              "change_password_refused"}
+    check("audit log holds every account action", wanted <= actions, ", ".join(sorted(wanted - actions)) or "all present")
     ver = requests.get(BASE + "/audit/verify", headers=auth(tok), timeout=60).json()
     check("audit chain verifies", ver.get("ok") is True, json.dumps(ver)[:90])
 
@@ -360,6 +390,18 @@ def main():
     check("the study is never called normal", res.get("normal") is False)
     studies = requests.get(BASE + "/studies", headers=auth(tok), timeout=60)
     check("study is in the worklist", studies.status_code == 200 and len(studies.json()) >= 1)
+
+    study_id = str(res.get("study_id") or (studies.json()[0].get("id") if studies.status_code == 200 and studies.json() else ""))
+    me = requests.get(BASE + "/auth/me", headers=auth(tok), timeout=30).json()
+    r = requests.post(BASE + "/report/sign", headers=auth(tok), timeout=60,
+                      json={"study_id": study_id, "report_text": "Rehearsal report. Synthetic text.", "language": "en"})
+    check("administrator signs a report", r.status_code == 200, f"HTTP {r.status_code}")
+    r = requests.put(BASE + f"/auth/users/{me.get('id')}", headers=auth(tok), json={"fullName": "Renamed Later"}, timeout=30)
+    detail = requests.get(BASE + f"/study/{study_id}", headers=auth(tok), timeout=60)
+    signer = ((detail.json().get("reports") or [{}])[0].get("signer") or {}) if detail.status_code == 200 else {}
+    check("the signed report keeps the name it was signed with after the account is renamed",
+          r.status_code == 200 and signer.get("full_name") == me.get("full_name") and bool(me.get("full_name")),
+          f"rename HTTP {r.status_code}, detail HTTP {detail.status_code}")
 
     check("server stops", stop())
     health, secs = start()

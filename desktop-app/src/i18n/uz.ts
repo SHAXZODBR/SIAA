@@ -533,7 +533,7 @@ export const uz: Record<I18nKey, string> = {
   'license.mode.dev': 'Ishlab chiqish rejimi — litsenziya tekshiruvi o‘chirilgan',
   'license.fingerprint': 'Kompyuter barmoq izi',
   'license.fingerprintHint': 'Ushbu barmoq izini yetkazib beruvchiga yuboring — shu kompyuterga bog‘langan license.dat olasiz. Barmoq izini AI serverining o‘zi hisoblaydi.',
-  'license.fingerprintUnavailable': 'Barmoq izi ilova qobig‘idan olinmadi — server kompyuterida bajaring: python -m src.utils.license fingerprint',
+  'license.fingerprintUnavailable': 'Ilova barmoq izini o‘qiy olmadi. Shu kompyuterda bajaring: <o‘rnatish papkasi>\\resources\\backend\\sentinel-backend\\sentinel-backend.exe --print-fingerprint (manba koddan o‘rnatilganda: python -m src.utils.license fingerprint)',
   'license.fingerprintLoading': 'Barmoq izi hisoblanmoqda…',
   'license.import': 'license.dat ni import qilish',
   'license.importHint': 'Fayl AI serveri ishga tushganda o‘qiydigan ilova ma’lumotlar papkasiga nusxalanadi.',
@@ -691,4 +691,6 @@ export const uz: Record<I18nKey, string> = {
   'users.errGeneric': 'O‘zgarish saqlanmadi',
   'login.accountDisabled': 'Bu hisob qaydnomasi faolsizlantirilgan. Administratoringizga murojaat qiling.',
   'login.tooManyAttempts': 'Noto‘g‘ri parol juda ko‘p kiritildi. Bir daqiqa kutib, qayta urinib ko‘ring.',
+  'login.wrongCurrentPassword': 'Joriy parol noto‘g‘ri kiritildi.',
+  'login.passwordUnchanged': 'Yangi parol joriy paroldan farq qilishi kerak.',
 };

@@ -39,7 +39,10 @@
 # bundle identity == the identity the code pins (src/inference/validated_metrics.py FALLBACK_IDENTITY,
 # rewritten by scripts/bump_model_release.py) -> bundled release record (evaluated_on, counts) == the code
 # pin (packaging/check_bundle_release.py) -> /health smoke of the frozen exe (packaging/smoke_backend.{ps1,sh}) -> npm ci + type-check ->
-# electron-builder -> artifact (no model) | draft release (model, v* tag) | nothing (model, branch).
+# electron-builder -> artifact (no model) | draft release (model, v* tag) | nothing (model, branch) ->
+# Windows only, last and non-blocking: the built installer is installed, started, signed in to and
+# uninstalled on the build machine, a second time from a folder with Cyrillic letters
+# (packaging/install_test.ps1; its result is a line in the run summary and a warning, never a red build).
 #
 # Repository variable (Settings -> Secrets and variables -> Actions -> Variables), optional:
 #   MODEL_BUNDLE_REPO     OWNER/NAME of the private models repository that packaging/publish_model_bundle.py
@@ -128,6 +131,24 @@ jobs:
         shell: bash
     steps:
       - uses: actions/checkout@v4
+
+      # The Windows scripts cannot be run on the Mac they are written on. PowerShell is on this Linux
+      # machine: a syntax mistake in any of them stops the run here, in its first minute, instead of
+      # deep in the Windows job (or, for the non-blocking install test, instead of never being seen).
+      - name: PowerShell scripts parse (packaging/*.ps1)
+        shell: pwsh
+        run: |
+          $bad = 0
+          foreach ($f in Get-ChildItem packaging -Filter *.ps1) {
+            $tokens = $null; $errors = $null
+            $null = [System.Management.Automation.Language.Parser]::ParseFile($f.FullName, [ref]$tokens, [ref]$errors)
+            foreach ($e in @($errors)) {
+              $bad += 1
+              Write-Host "::error file=packaging/$($f.Name),line=$($e.Extent.StartLineNumber)::$($e.Message)"
+            }
+            Write-Host ('{0}: {1} parse error(s)' -f $f.Name, @($errors).Count)
+          }
+          if ($bad -gt 0) { throw "$bad PowerShell parse error(s) in packaging/*.ps1" }
 
       - uses: actions/setup-python@v5
         with:
@@ -398,6 +419,47 @@ jobs:
             gh release upload $tag $f.FullName --clobber
             if ($LASTEXITCODE -ne 0) { throw "gh release upload failed for $($f.Name)" }
           }
+
+      # Last on purpose, after the installer has left the machine by whichever route above: this step
+      # can only add knowledge, never cost a build. It does on the build machine what the first steps of
+      # docs/windows_laptop_test_*.md do by hand: silent install, start the installed application, first
+      # sign-in with the one-time password from the log, close, uninstall (the data folder must stay),
+      # then once more from a folder with Cyrillic letters. continue-on-error until it has passed here
+      # several builds in a row; then it should become a gate.
+      - name: Install test (install, start, first sign-in, uninstall; again from a Cyrillic folder)
+        id: install_test
+        continue-on-error: true
+        timeout-minutes: 75
+        run: |
+          $installer = Get-ChildItem desktop-app\release -Filter *.exe | Where-Object { $_.Name -like '*Setup*' } | Select-Object -First 1
+          if (-not $installer) { throw 'no installer to test in desktop-app/release' }
+          .\packaging\install_test.ps1 -Installer $installer.FullName -ShotDir (Join-Path $env:RUNNER_TEMP 'install-test-shots')
+
+      - name: Install test result
+        if: always() && steps.install_test.outcome != '' && steps.install_test.outcome != 'skipped'
+        continue-on-error: true
+        env:
+          INSTALL_TEST_OUTCOME: ${{ steps.install_test.outcome }}
+        run: |
+          if ($env:INSTALL_TEST_OUTCOME -eq 'success') {
+            $line = '- Install test on this Windows machine: **passed** (install, start, first sign-in, uninstall; again from a folder with Cyrillic letters)'
+          } else {
+            Write-Host "::warning title=Install test did not pass::packaging/install_test.ps1 ended with '$env:INSTALL_TEST_OUTCOME'. The installer above was built and delivered, but it did not pass the install test on this machine: read the step log before taking it to a clinic."
+            $line = "- Install test on this Windows machine: **DID NOT PASS** ($env:INSTALL_TEST_OUTCOME) - read the step log before taking this installer to a clinic"
+          }
+          $line | Out-File -Append -Encoding utf8 $env:GITHUB_STEP_SUMMARY
+
+      # Pictures of the runner's screen with the application's sign-in window: no installer, no model,
+      # no data. Kept one day like every other artifact of this public repository.
+      - name: Upload install test screenshots
+        if: always() && steps.install_test.outcome != '' && steps.install_test.outcome != 'skipped'
+        continue-on-error: true
+        uses: actions/upload-artifact@v4
+        with:
+          name: install-test-screenshots
+          path: ${{ runner.temp }}/install-test-shots/*.png
+          if-no-files-found: ignore
+          retention-days: 1
 
   macos:
     name: macOS installer (DMG arm64)

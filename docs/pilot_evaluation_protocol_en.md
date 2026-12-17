@@ -1,6 +1,6 @@
 # SIAA — Sentinel Medical AI · Pilot Evaluation Protocol (2–3 months)
 
-Version 1.2.0 · Document revision 2026-12
+Version 1.2.1 · Document revision 2026-12
 
 ## 1. Purpose
 
@@ -124,7 +124,7 @@ If criterion 2 fails, the model must not be used for prioritisation at this clin
 ```
 PILOT EVALUATION REPORT — Sentinel Medical AI
 Clinic: ____________   Period: ______ – ______   Pilot lead: ____________
-Software version: 1.2.0   Triage model fingerprint: ____________   Tumor model fingerprint: ____________
+Software version: 1.2.1   Triage model fingerprint: ____________   Tumor model fingerprint: ____________
 
 1. Enrolment: studies analysed ___ ; adjudicated ___ (normal ___ / abnormal ___); not applicable ___ (reasons)
 2. Triage detector: sensitivity ___ (95% CI ___–___); specificity ___ (95% CI ___–___); PPV ___; NPV ___; flag rate ___

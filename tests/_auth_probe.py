@@ -65,7 +65,28 @@ def main() -> None:
             "must_change_password": body.get("must_change_password"),
         }
         token = body.get("access_token", "")
-        bearer = {"Authorization": f"Bearer {token}"}
+        # A session opened with a temporary password may do one thing: replace that password.
+        # The server enforces it for every client, not only the desktop app's change form.
+        temporary = {"Authorization": f"Bearer {token}"}
+        env_pw = os.environ["SENTINEL_ADMIN_PASSWORD"]
+        refused = c.get("/studies", headers=temporary)
+        again = c.post("/auth/change_password", headers=temporary,
+                       json={"old_password": env_pw, "new_password": env_pw})
+        out["temporary_session"] = {
+            "me": c.get("/auth/me", headers=temporary).status_code,
+            "studies": [refused.status_code, refused.json().get("detail")],
+            "users": c.get("/auth/users", headers=temporary).status_code,
+            "same_password_again": [again.status_code, again.json().get("detail")],
+        }
+        r = c.post("/auth/change_password", headers=temporary,
+                   json={"old_password": env_pw, "new_password": "Probe-Admin-Pass-12"})
+        changed = r.json() if r.status_code == 200 else {}
+        out["own_password"] = {
+            "status": r.status_code,
+            "new_token": bool(changed.get("access_token")),
+            "old_token_after": c.get("/auth/me", headers=temporary).status_code,
+        }
+        bearer = {"Authorization": f"Bearer {changed.get('access_token', '')}"}
         out["me_bearer"] = c.get("/auth/me", headers=bearer).status_code
         out["studies_bearer"] = c.get("/studies", headers=bearer).status_code
         out["bogus_token"] = c.get("/studies", headers={"Authorization": "Bearer not.a.jwt"}).status_code
@@ -80,11 +101,21 @@ def main() -> None:
             **doctor_login, "fullName": "Probe Doctor", "role": "radiologist", "mustChangePassword": True})
         uid = reg.json().get("userId", "") if reg.status_code == 200 else ""
         r = c.post("/auth/login", json=doctor_login)
-        doctor = {"Authorization": f"Bearer {(r.json() if r.status_code == 200 else {}).get('access_token', '')}"}
+        first = r.json() if r.status_code == 200 else {}
+        handed_over = {"Authorization": f"Bearer {first.get('access_token', '')}"}
+        studies_handed_over = c.get("/studies", headers=handed_over).status_code
+        own = c.post("/auth/change_password", headers=handed_over,
+                     json={"old_password": doctor_login["password"], "new_password": "Probe-Pass-33"})
+        doctor_login["password"] = "Probe-Pass-33"
+        doctor = {"Authorization": f"Bearer {(own.json() if own.status_code == 200 else {}).get('access_token', '')}"}
         ua = {
             "register": reg.status_code,
             "login": r.status_code,
-            "must_change_password": (r.json() if r.status_code == 200 else {}).get("must_change_password"),
+            "must_change_password": first.get("must_change_password"),
+            "studies_with_the_handed_over_password": studies_handed_over,
+            "own_password": own.status_code,
+            # whoever saw the hand-over slip and signed in first is out once the owner has chosen
+            "handed_over_session_after": c.get("/auth/me", headers=handed_over).status_code,
             "studies_before": c.get("/studies", headers=doctor).status_code,
             "users_as_doctor": c.get("/auth/users", headers=doctor).status_code,
         }

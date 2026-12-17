@@ -41,15 +41,15 @@ if [ "$fp1" != "$fp2" ] || [ "$fp1" != "$fp3" ]; then
 fi
 echo "  fingerprint stable over three starts; built from: $("$EXE" --print-fingerprint-sources 2>/dev/null | tail -n 1)"
 
-# Local recovery of administrator access (admin guide, "User management"): the packaged program
-# must do it on its own, without starting a server. The data folder here is the throw-away one,
-# and the one-time password it prints is not shown.
-recover_out="$("$EXE" --reset-admin-password 2>/dev/null)" || {
-  echo "ERROR: --reset-admin-password failed in the packaged program" >&2; exit 1; }
-case "$recover_out" in
-  *"ADMINISTRATOR ACCESS RECOVERED"*) echo "  administrator recovery command works in the packaged program" ;;
-  *) echo "ERROR: --reset-admin-password did not recover an administrator account" >&2; exit 1 ;;
-esac
+# Local recovery of administrator access (admin guide, "User management"). A data folder without
+# a database is what the command meets when it is run from another user account or folder: it
+# must refuse (exit code 2) and create nothing, never report success on a database it just made.
+refuse_rc=0
+"$EXE" --reset-admin-password >/dev/null 2>&1 || refuse_rc=$?
+if [ "$refuse_rc" != "2" ] || [ -e "$DATA_DIR/sentinel.db" ]; then
+  echo "ERROR: --reset-admin-password on an empty data folder: exit code $refuse_rc (expected 2) or a database was created" >&2; exit 1
+fi
+echo "  recovery refuses a data folder without a database"
 
 "$EXE" --host 127.0.0.1 --port "$PORT" >"$LOG" 2>&1 &
 PID=$!
@@ -114,4 +114,13 @@ if grep -q 'unrecognized arguments' "$LOG"; then
   echo "ERROR: a helper call reached the server's argument parser" >&2; tail -n 40 "$LOG" >&2; exit 1
 fi
 echo "  one start-up, no process left behind"
+
+# Now the data folder holds the database the server made: the packaged program must recover
+# administrator access on its own, without starting a server. The one-time password is not shown.
+recover_out="$("$EXE" --reset-admin-password 2>/dev/null)" || {
+  echo "ERROR: --reset-admin-password failed in the packaged program" >&2; exit 1; }
+case "$recover_out" in
+  *"ADMINISTRATOR ACCESS RECOVERED"*) echo "  administrator recovery command works in the packaged program" ;;
+  *) echo "ERROR: --reset-admin-password did not recover an administrator account" >&2; exit 1 ;;
+esac
 echo "SMOKE OK"

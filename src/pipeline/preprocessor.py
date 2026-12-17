@@ -169,6 +169,20 @@ def save_preprocessed(
 
     # Convert to 8-bit for PNG
     img_uint8 = (image * 255).clip(0, 255).astype(np.uint8)
-    cv2.imwrite(str(output_path), img_uint8)
+    write_png(output_path, img_uint8)
 
     return output_path
+
+
+def write_png(path, img_uint8: np.ndarray) -> bool:
+    """Write an 8-bit image as PNG. True when the file was written.
+
+    cv2.imwrite takes the path as bytes in the system code page: on Windows a
+    folder with letters outside it (a Cyrillic user name under C:\\Users) makes
+    it return False and write nothing. Encoding in memory and writing through
+    Python works for every path."""
+    ok, buf = cv2.imencode('.png', img_uint8)
+    if not ok:
+        return False
+    Path(path).write_bytes(buf.tobytes())
+    return True

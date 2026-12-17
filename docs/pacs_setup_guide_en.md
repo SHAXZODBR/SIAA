@@ -1,6 +1,6 @@
 # SIAA — Sentinel Medical AI · Connecting to the clinic archive (PACS)
 
-Version 1.2.0 · Document revision 2026-12 · For the clinic's IT administrator and the vendor's engineer on installation day. Russian version: `pacs_setup_guide_ru.md`.
+Version 1.2.1 · Document revision 2026-12 · For the clinic's IT administrator and the vendor's engineer on installation day. Russian version: `pacs_setup_guide_ru.md`.
 
 Without this link the product works as before: a radiologist loads a study folder by hand (user manual §5). The link removes that step. It is optional and can be switched on later.
 

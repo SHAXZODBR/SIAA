@@ -9,7 +9,7 @@ from typing import Optional
 from loguru import logger
 
 from src.utils.auth import (
-    AuthManager, verify_token, check_permission, REQUIRE_AUTH, DEV_INSECURE,
+    AuthManager, verify_token, create_token, check_permission, REQUIRE_AUTH, DEV_INSECURE,
     UserAdminError, USERNAME_RE, FULL_NAME_MAX, MIN_PASSWORD_LENGTH, ROLES,
 )
 from src.utils.database import SentinelDB
@@ -37,19 +37,39 @@ def _session(token: str) -> Optional[dict]:
     the same role and has not had its sessions ended (AuthManager.session_is_current).
     One indexed read of the local database per request."""
     payload = verify_token(token)
-    if payload is None or not auth.session_is_current(payload):
+    if payload is None:
         return None
+    account = auth.session_account(payload)
+    if account is None:
+        return None
+    payload["must_change"] = bool(account.get("must_change_password") or 0)
     return payload
 
 
-def get_current_user(creds: Optional[HTTPAuthorizationCredentials] = Depends(_bearer)) -> dict:
-    """Validate the Bearer token and return the user payload. 401 if invalid."""
+# A session opened with a temporary password (first run, new account, reset,
+# recovery) may do one thing: replace that password. The desktop app shows only
+# the change form in that state; the server enforces the same for every client.
+PASSWORD_CHANGE_REQUIRED = "password_change_required"
+
+
+def get_signed_in_user(creds: Optional[HTTPAuthorizationCredentials] = Depends(_bearer)) -> dict:
+    """Validate the Bearer token and return the user payload. 401 if invalid.
+    Also accepts a session that still has to replace a temporary password: only
+    for the routes such a session needs (/auth/change_password, /auth/me)."""
     if creds is None or not creds.credentials:
         raise HTTPException(status_code=401, detail="Missing authentication token")
     payload = _session(creds.credentials)
     if payload is None:
         raise HTTPException(status_code=401, detail="Invalid or expired token")
     return payload
+
+
+def get_current_user(user: dict = Depends(get_signed_in_user)) -> dict:
+    """A valid session whose password is the person's own. 403
+    password_change_required while a temporary password is still in place."""
+    if user.get("must_change"):
+        raise HTTPException(status_code=403, detail=PASSWORD_CHANGE_REQUIRED)
+    return user
 
 
 def require_permission(action: str):
@@ -90,6 +110,8 @@ def clinical_auth(action: str = "analyze"):
         payload = _session(creds.credentials)
         if payload is None:
             raise HTTPException(status_code=401, detail="Invalid or expired token")
+        if payload.get("must_change"):
+            raise HTTPException(status_code=403, detail=PASSWORD_CHANGE_REQUIRED)
         if not check_permission(payload.get("role", ""), action):
             raise HTTPException(status_code=403,
                                 detail=f"Role '{payload.get('role')}' cannot '{action}'")
@@ -100,35 +122,56 @@ def clinical_auth(action: str = "analyze"):
 # ─── Wrong-password pause ────────────────────────────────────
 # After MAX_FAILED_LOGINS wrong passwords for one sign-in name within
 # FAILED_LOGIN_WINDOW_S, further tries for that name wait LOGIN_PAUSE_S after the
-# latest one (HTTP 429 "too_many_attempts"). Kept in memory: a restart clears it,
-# and guessing stays limited to about one password a minute. The server log
-# records every refused sign-in by name.
+# latest one (HTTP 429 "too_many_attempts"). A wrong current password at
+# /auth/change_password counts for the same name. Kept in memory: a restart
+# clears it, and guessing stays limited to about one password a minute. The
+# server log records every refused sign-in by name.
+#
+# Names of accounts that exist are forgotten only when their window has passed.
+# Made-up names get the same answers but live in a table of their own, and only
+# that table is trimmed when it grows: a flood of invented names can neither
+# grow memory without end nor wipe the pause of a real account.
 MAX_FAILED_LOGINS = 5
 FAILED_LOGIN_WINDOW_S = 300
 LOGIN_PAUSE_S = 60
+MAX_UNKNOWN_NAMES = 2000
 _FAILED_LOGINS: dict[str, list[float]] = {}
+_FAILED_UNKNOWN: dict[str, list[float]] = {}
 _now = time.monotonic
+
+
+def _pause_key(username: Optional[str]) -> str:
+    return (username or "").strip().lower()[:64]
 
 
 def _login_pause(key: str) -> int:
     """Seconds this sign-in name still has to wait (0 = may try now)."""
     now = _now()
-    recent = [t for t in _FAILED_LOGINS.get(key, []) if now - t < FAILED_LOGIN_WINDOW_S]
-    if recent:
-        _FAILED_LOGINS[key] = recent
-    else:
-        _FAILED_LOGINS.pop(key, None)
-    if len(recent) >= MAX_FAILED_LOGINS and now - recent[-1] < LOGIN_PAUSE_S:
-        return max(1, int(LOGIN_PAUSE_S - (now - recent[-1]) + 0.999))
-    return 0
+    wait = 0
+    for table in (_FAILED_LOGINS, _FAILED_UNKNOWN):
+        recent = [t for t in table.get(key, []) if now - t < FAILED_LOGIN_WINDOW_S]
+        if recent:
+            table[key] = recent
+        else:
+            table.pop(key, None)
+        if len(recent) >= MAX_FAILED_LOGINS and now - recent[-1] < LOGIN_PAUSE_S:
+            wait = max(wait, 1, int(LOGIN_PAUSE_S - (now - recent[-1]) + 0.999))
+    return wait
 
 
-def _note_failed_login(key: str) -> None:
-    if len(_FAILED_LOGINS) > 2000:            # made-up names must not grow the table without end
-        _FAILED_LOGINS.clear()
-    _FAILED_LOGINS.setdefault(key, []).append(_now())
-    if len(_FAILED_LOGINS[key]) == MAX_FAILED_LOGINS:
+def _note_failed_login(key: str, known: bool = True) -> None:
+    table = _FAILED_LOGINS if known else _FAILED_UNKNOWN
+    if not known and key not in table and len(table) >= MAX_UNKNOWN_NAMES:
+        for old in sorted(table, key=lambda k: table[k][-1])[: MAX_UNKNOWN_NAMES // 2]:
+            del table[old]
+    table.setdefault(key, []).append(_now())
+    if len(table[key]) == MAX_FAILED_LOGINS:
         logger.warning(f"Sign-in paused for {LOGIN_PAUSE_S}s after {MAX_FAILED_LOGINS} wrong passwords: '{key}'")
+
+
+def _forget_failed_logins(key: str) -> None:
+    _FAILED_LOGINS.pop(key, None)
+    _FAILED_UNKNOWN.pop(key, None)
 
 
 # ─── Request models ──────────────────────────────────────────────────────────
@@ -184,16 +227,16 @@ class LoginResponse(BaseModel):
 @router.post("/login", response_model=LoginResponse)
 async def login(req: LoginRequest, request: Request):
     """Authenticate user and return a JWT bearer token."""
-    key = (req.username or "").strip().lower()[:64]
+    key = _pause_key(req.username)
     wait = _login_pause(key)
     if wait > 0:
         raise HTTPException(status_code=429, detail="too_many_attempts",
                             headers={"Retry-After": str(wait)})
     result = auth.login(req.username, req.password)
     if result is None:
-        _note_failed_login(key)
+        _note_failed_login(key, known=auth.username_exists(req.username))
         raise HTTPException(status_code=401, detail="Invalid username or password")
-    _FAILED_LOGINS.pop(key, None)
+    _forget_failed_logins(key)
     if result.get("disabled"):
         # The password was right, so this tells nothing to an outsider.
         raise HTTPException(status_code=403, detail="account_disabled")
@@ -239,16 +282,31 @@ async def register(req: RegisterRequest, admin: dict = Depends(require_admin)):
 
 
 @router.post("/change_password")
-async def change_password(req: ChangePasswordRequest, user: dict = Depends(get_current_user)):
-    """Change your own password (required after first login for the default admin)."""
-    ok = auth.change_password(user.get("sub"), req.old_password, req.new_password)
-    if not ok:
-        raise HTTPException(status_code=400, detail="Old password incorrect or new password too weak")
-    return {"message": "Password changed"}
+async def change_password(req: ChangePasswordRequest, user: dict = Depends(get_signed_in_user)):
+    """Change your own password (required while a temporary password is in place).
+
+    Every open session of the account ends, this one included: the answer
+    carries the new `access_token` to go on with. Refusals (reason code in
+    `detail`): password_too_short, wrong_password, password_unchanged (400),
+    too_many_attempts (429, wrong current passwords count like wrong sign-ins)."""
+    key = _pause_key(user.get("username"))
+    wait = _login_pause(key)
+    if wait > 0:
+        raise HTTPException(status_code=429, detail="too_many_attempts",
+                            headers={"Retry-After": str(wait)})
+    try:
+        token_version = auth.change_own_password(user.get("sub"), req.old_password, req.new_password)
+    except UserAdminError as e:
+        if e.code == "wrong_password":
+            _note_failed_login(key)
+        raise HTTPException(status_code=e.status, detail=e.code)
+    _forget_failed_logins(key)
+    token = create_token(user.get("sub"), user.get("username"), user.get("role"), token_version)
+    return {"message": "Password changed", "access_token": token, "token_type": "bearer"}
 
 
 @router.get("/me")
-async def whoami(user: dict = Depends(get_current_user)):
+async def whoami(user: dict = Depends(get_signed_in_user)):
     """Return the current authenticated user."""
     row = db.get_user(user.get("sub")) or {}
     return {
@@ -271,11 +329,14 @@ async def update_user(user_id: str, req: UserUpdateRequest, admin: dict = Depend
     """Change an account's name, role or on/off state — ADMIN ONLY.
 
     Refusals (reason code in `detail`): user_not_found (404), invalid_role,
-    invalid_full_name, cannot_change_self (400), last_admin (409). A new role or
-    a switched-off account ends that person's open sessions at once."""
+    invalid_full_name, cannot_change_self (400), last_admin (409), session_ended
+    (401: another administrator changed your own account in the same moment).
+    A new role or a switched-off account ends that person's open sessions at
+    once. Reports already signed keep the name they were signed with."""
     try:
         result = auth.admin_update_user(
-            user_id, admin.get("sub"), full_name=req.fullName, role=req.role, active=req.active)
+            user_id, admin.get("sub"), full_name=req.fullName, role=req.role, active=req.active,
+            by_tv=int(admin.get("tv") or 0))
     except UserAdminError as e:
         raise HTTPException(status_code=e.status, detail=e.code)
     return result
@@ -288,7 +349,8 @@ async def reset_password(user_id: str, req: ResetPasswordRequest, admin: dict = 
 
     Refusals: user_not_found (404), password_too_short, use_change_password (400)."""
     try:
-        auth.admin_reset_password(user_id, admin.get("sub"), req.new_password, req.must_change)
+        auth.admin_reset_password(user_id, admin.get("sub"), req.new_password, req.must_change,
+                                  by_tv=int(admin.get("tv") or 0))
     except UserAdminError as e:
         raise HTTPException(status_code=e.status, detail=e.code)
     return {"message": "Password reset"}

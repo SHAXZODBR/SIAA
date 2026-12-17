@@ -174,28 +174,74 @@ class AuthManager:
             logger.error(f"Registration failed for {username}: {e}")
             return None
 
-    def change_password(self, user_id: str, old_password: str, new_password: str) -> bool:
-        """Change a user's password after verifying the old one."""
+    def change_own_password(self, user_id: str, old_password: str, new_password: str) -> int:
+        """Change your own password. Returns the account's new session counter.
+
+        Refused with a reason code (UserAdminError): password_too_short,
+        user_not_found (404), wrong_password, password_unchanged. A temporary
+        password typed again as the new one is refused: whoever handed it over
+        still knows it. Every open session of the account ends (the route gives
+        the caller a new token), so a sign-in made earlier with the temporary
+        password stops working. A wrong current password goes to the audit log."""
         if not new_password or len(new_password) < MIN_PASSWORD_LENGTH:
-            return False
+            raise UserAdminError("password_too_short")
+        conn = self.db._connect()
         try:
-            conn = self.db._connect()
-            row = conn.execute("SELECT password_hash FROM users WHERE id=?", (user_id,)).fetchone()
-            if row is None:
-                conn.close()
-                return False
-            if not verify_password(old_password, dict(row)["password_hash"]):
-                conn.close()
-                return False
-            conn.execute("UPDATE users SET password_hash=?, must_change_password=0 WHERE id=?",
-                         (hash_password(new_password), user_id))
-            conn.commit()
+            row = conn.execute(
+                "SELECT username, password_hash FROM users WHERE id=?", (user_id,)).fetchone()
+        finally:
             conn.close()
-            self.db.log_action(user_id, "change_password", "user", user_id)
+        if row is None:
+            raise UserAdminError("user_not_found", 404)
+        cur = dict(row)
+        if not verify_password(old_password, cur["password_hash"]):
+            logger.warning(f"Password change refused: wrong current password for '{cur['username']}'")
+            self.db.log_action(user_id, "change_password_refused", "user", user_id,
+                               details="wrong current password")
+            raise UserAdminError("wrong_password")
+        if new_password == old_password:
+            raise UserAdminError("password_unchanged")
+        new_hash = hash_password(new_password)      # slow on purpose: kept outside the write lock
+        conn = self.db._connect()
+        try:
+            conn.execute("BEGIN IMMEDIATE")
+            done = conn.execute(
+                "UPDATE users SET password_hash=?, must_change_password=0, "
+                "token_version=COALESCE(token_version, 0)+1 WHERE id=? AND password_hash=?",
+                (new_hash, user_id, cur["password_hash"]),
+            ).rowcount
+            if done != 1:                           # an administrator reset it in the meantime
+                raise UserAdminError("wrong_password")
+            tv = conn.execute(
+                "SELECT COALESCE(token_version, 0) FROM users WHERE id=?", (user_id,)).fetchone()[0]
+            self.db.log_action(user_id, "change_password", "user", user_id, conn=conn)
+            conn.commit()
+        except Exception:
+            conn.rollback()
+            raise
+        finally:
+            conn.close()
+        return int(tv)
+
+    def change_password(self, user_id: str, old_password: str, new_password: str) -> bool:
+        """change_own_password as yes or no, for callers that need no reason."""
+        try:
+            self.change_own_password(user_id, old_password, new_password)
             return True
+        except UserAdminError:
+            return False
         except Exception as e:
             logger.error(f"change_password failed: {e}")
             return False
+
+    def username_exists(self, username: str) -> bool:
+        """True when an account has this sign-in name (letter case ignored)."""
+        conn = self.db._connect()
+        try:
+            return conn.execute(
+                "SELECT 1 FROM users WHERE lower(username)=lower(?)", (username or "",)).fetchone() is not None
+        finally:
+            conn.close()
 
     def login(self, username: str, password: str) -> Optional[dict]:
         """Authenticate user and return token + user info.
@@ -355,20 +401,26 @@ class AuthManager:
         return out
 
     # ─── Sessions ────────────────────────────────────────────────────────────
-    def session_is_current(self, payload: Optional[dict]) -> bool:
-        """True while the account behind a decoded token still exists, is
-        switched on, has the role the token was issued for and has not had its
-        sessions ended since (password reset, role change, switch-off)."""
+    def session_account(self, payload: Optional[dict]) -> Optional[dict]:
+        """The account row behind a decoded token while its session is still
+        good: the account exists, is switched on, has the role the token was
+        issued for and has not had its sessions ended since (password change or
+        reset, role change, switch-off). None otherwise."""
         if not payload:
-            return False
+            return None
         row = self.db.get_user(str(payload.get("sub") or ""))
         if row is None:
-            return False
+            return None
         if not int(row["is_active"] if row.get("is_active") is not None else 1):
-            return False
+            return None
         if row.get("role") != payload.get("role"):
-            return False
-        return int(row.get("token_version") or 0) == int(payload.get("tv") or 0)
+            return None
+        if int(row.get("token_version") or 0) != int(payload.get("tv") or 0):
+            return None
+        return row
+
+    def session_is_current(self, payload: Optional[dict]) -> bool:
+        return self.session_account(payload) is not None
 
     # ─── Account administration (admin only; the routes check the role) ──────
     @staticmethod
@@ -378,6 +430,22 @@ class AuthManager:
             (exclude_id,),
         ).fetchone()[0]
 
+    @staticmethod
+    def _require_acting_admin(conn, by_id: str, by_tv: Optional[int]) -> None:
+        """Inside the write transaction: the administrator who asked must still
+        be one, with the session the request came from. Two administrators
+        acting on each other at the same moment would otherwise both succeed
+        (one switched off, the other left with a password only the first knows)
+        and nobody could sign in. The later request is refused as an ended
+        session. Skipped when the caller gives no session counter."""
+        if by_tv is None:
+            return
+        row = conn.execute(
+            "SELECT role, COALESCE(is_active, 1) AS is_active, COALESCE(token_version, 0) AS tv "
+            "FROM users WHERE id=?", (by_id,)).fetchone()
+        if row is None or row["role"] != "admin" or not row["is_active"] or int(row["tv"]) != int(by_tv):
+            raise UserAdminError("session_ended", 401)
+
     def admin_update_user(
         self,
         target_id: str,
@@ -385,6 +453,7 @@ class AuthManager:
         full_name: Optional[str] = None,
         role: Optional[str] = None,
         active: Optional[bool] = None,
+        by_tv: Optional[int] = None,
     ) -> dict:
         """Change another account's name, role or on/off state.
 
@@ -402,6 +471,7 @@ class AuthManager:
         conn = self.db._connect()
         try:
             conn.execute("BEGIN IMMEDIATE")
+            self._require_acting_admin(conn, by_id, by_tv)
             row = conn.execute(
                 "SELECT id, username, full_name, role, COALESCE(is_active, 1) AS is_active "
                 "FROM users WHERE id=?", (target_id,)
@@ -424,7 +494,7 @@ class AuthManager:
             changes = []
             if full_name is not None and full_name != cur["full_name"]:
                 conn.execute("UPDATE users SET full_name=? WHERE id=?", (full_name, target_id))
-                changes.append("name changed")
+                changes.append(f"name '{cur['full_name']}' -> '{full_name}'")
             if role_changes:
                 conn.execute("UPDATE users SET role=? WHERE id=?", (new_role, target_id))
                 changes.append(f"role {cur['role']} -> {new_role}")
@@ -448,7 +518,7 @@ class AuthManager:
         return {"id": target_id, "changed": changes}
 
     def admin_reset_password(self, target_id: str, by_id: str, new_password: str,
-                             must_change: bool = True) -> None:
+                             must_change: bool = True, by_tv: Optional[int] = None) -> None:
         """Set another account's password. The person must choose their own at
         the next sign-in (unless `must_change` is off, for a service account),
         and the account's open sessions end. Your own password is changed with
@@ -457,16 +527,18 @@ class AuthManager:
             raise UserAdminError("use_change_password")
         if not new_password or len(new_password) < MIN_PASSWORD_LENGTH:
             raise UserAdminError("password_too_short")
+        new_hash = hash_password(new_password)      # slow on purpose: kept outside the write lock
         conn = self.db._connect()
         try:
             conn.execute("BEGIN IMMEDIATE")
+            self._require_acting_admin(conn, by_id, by_tv)
             row = conn.execute("SELECT username FROM users WHERE id=?", (target_id,)).fetchone()
             if row is None:
                 raise UserAdminError("user_not_found", 404)
             conn.execute(
                 "UPDATE users SET password_hash=?, must_change_password=?, "
                 "token_version=COALESCE(token_version, 0)+1 WHERE id=?",
-                (hash_password(new_password), int(bool(must_change)), target_id),
+                (new_hash, int(bool(must_change)), target_id),
             )
             self.db.log_action(by_id, "user_reset_password", "user", target_id, conn=conn)
             conn.commit()

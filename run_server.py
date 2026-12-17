@@ -75,10 +75,25 @@ def main():
         # (same data folder). The oldest administrator account gets a new one-time password,
         # printed once here and never stored in readable form; the audit log records the recovery.
         # Only the account module is imported: no server start, no model load.
+        #
+        # The data folder belongs to one Windows user. Run from another account (an elevated
+        # PowerShell of a different user) or with another SENTINEL_DATA_DIR, there is no database
+        # to recover: say so and change nothing, instead of creating an empty one and reporting
+        # success while the clinic's own database stays as it was.
+        from src.utils.paths import DATA_DIR, DB_PATH
+        if not DB_PATH.is_file():
+            print('=' * 70)
+            print('  NOTHING RECOVERED: no SIAA database in this data folder')
+            print(f'  data folder: {DATA_DIR}')
+            print('  Run this command as the Windows user who uses the application, on the')
+            print('  PC where it is installed. Nothing was created or changed.')
+            print('=' * 70, flush=True)
+            sys.exit(2)
         from src.utils.auth import AuthManager
         username, one_time = AuthManager().recover_admin()
         print('=' * 70)
         print('  ADMINISTRATOR ACCESS RECOVERED (one-time password)')
+        print(f'  data folder: {DATA_DIR}')
         print(f'  username: {username}')
         print(f'  password: {one_time}')
         print('  Sign in and choose a new password. The audit log records this recovery.')

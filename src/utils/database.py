@@ -185,6 +185,9 @@ MIGRATIONS = [
     ("ai_results", "preview_path",         "TEXT"),
     ("ai_results", "preview_sha256",       "TEXT"),
     ("reports",    "signer_id",            "TEXT"),
+    # The signer's name as it was at signing: an account renamed later must not
+    # change who a signed report says signed it.
+    ("reports",    "signer_name",          "TEXT"),
     ("reports",    "sha256",               "TEXT"),
     ("reports",    "findings_json",        "TEXT"),
     ("reports",    "model_identity_json",  "TEXT"),
@@ -255,6 +258,12 @@ class SentinelDB:
                 conn.execute(f"ALTER TABLE {table} ADD COLUMN {column} {decl}")
                 cols_cache[table].add(column)
                 logger.info(f"DB migration: added {table}.{column}")
+        # Reports signed before reports.signer_name existed get the name the account
+        # has now: no account could be renamed before that column came.
+        conn.execute(
+            "UPDATE reports SET signer_name = (SELECT COALESCE(NULLIF(TRIM(u.full_name), ''), u.username) "
+            "FROM users u WHERE u.id = COALESCE(reports.signer_id, reports.doctor_id)) "
+            "WHERE is_signed=1 AND signer_name IS NULL")
         # One signed report per (study, language). Partial index; tolerate an
         # old DB that already violates it rather than refusing to open.
         try:
@@ -520,8 +529,10 @@ class SentinelDB:
         """Digitally sign an existing report row (locks it from further editing)."""
         with self._connect() as conn:
             conn.execute(
-                "UPDATE reports SET is_signed=1, signed_at=?, signer_id=? WHERE id=? AND is_signed=0",
-                (datetime.now().isoformat(), doctor_id, report_id),
+                "UPDATE reports SET is_signed=1, signed_at=?, signer_id=?, signer_name=("
+                "SELECT COALESCE(NULLIF(TRIM(full_name), ''), username) FROM users WHERE id=?) "
+                "WHERE id=? AND is_signed=0",
+                (datetime.now().isoformat(), doctor_id, doctor_id, report_id),
             )
             self.log_action(doctor_id, "sign_report", "report", report_id, conn=conn)
         logger.info(f"Report {report_id} signed by {doctor_id}")
@@ -558,15 +569,18 @@ class SentinelDB:
             if dup:
                 conn.rollback()
                 raise ReportAlreadySignedError(dup["id"])
-            user_row = conn.execute("SELECT id FROM users WHERE id=?", (signer_id,)).fetchone()
+            user_row = conn.execute(
+                "SELECT id, username, full_name FROM users WHERE id=?", (signer_id,)).fetchone()
             doctor_id = signer_id if user_row else None
+            # the name is frozen with the signature (an account can be renamed later)
+            signer_name = ((user_row["full_name"] or "").strip() or user_row["username"]) if user_row else None
             conn.execute(
                 """INSERT INTO reports (id, study_id, doctor_id, report_text, ai_draft_text,
-                   language, is_signed, signed_at, signer_id, sha256, findings_json,
+                   language, is_signed, signed_at, signer_id, signer_name, sha256, findings_json,
                    model_identity_json, created_at, updated_at)
-                   VALUES (?, ?, ?, ?, ?, ?, 1, ?, ?, ?, ?, ?, ?, ?)""",
+                   VALUES (?, ?, ?, ?, ?, ?, 1, ?, ?, ?, ?, ?, ?, ?, ?)""",
                 (report_id, study_id, doctor_id, report_text, ai_draft_text, language,
-                 signed_at, signer_id, sha256, findings_json, model_identity_json,
+                 signed_at, signer_id, signer_name, sha256, findings_json, model_identity_json,
                  signed_at, signed_at),
             )
             conn.commit()
@@ -579,7 +593,7 @@ class SentinelDB:
             conn.close()
         logger.info(f"Report {report_id} signed for study {study_id} ({language}) by {signer_id}")
         return {"report_id": report_id, "study_id": study_id, "signed_at": signed_at,
-                "language": language, "sha256": sha256}
+                "language": language, "sha256": sha256, "signer_name": signer_name}
 
     def get_report(self, report_id: str) -> Optional[dict]:
         """Get a report by ID."""
@@ -621,7 +635,8 @@ class SentinelDB:
         """All report rows for a study, newest first, with signer info joined."""
         with self._connect() as conn:
             rows = conn.execute(
-                """SELECT r.*, u.username AS signer_username, u.full_name AS signer_full_name
+                """SELECT r.*, u.username AS signer_username,
+                          COALESCE(NULLIF(r.signer_name, ''), u.full_name) AS signer_full_name
                    FROM reports r LEFT JOIN users u ON u.id = COALESCE(r.signer_id, r.doctor_id)
                    WHERE r.study_id=? ORDER BY r.created_at DESC""",
                 (study_id,),

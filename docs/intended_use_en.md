@@ -1,6 +1,6 @@
 # SIAA — Sentinel Medical AI · Intended Use Statement
 
-Version 1.2.0 · Document revision 2026-12
+Version 1.2.1 · Document revision 2026-12
 
 ## Intended use
 
@@ -55,7 +55,7 @@ Sentinel Medical AI provides decision support only. **A qualified radiologist re
 
 | Item | Identifier |
 |---|---|
-| Desktop application / AI server | 1.2.0 (shown on the login screen, status bar, `/health`, and every PDF) |
+| Desktop application / AI server | 1.2.1 (shown on the login screen, status bar, `/health`, and every PDF) |
 | Validated triage model | `models/brain_triage_finetuned` — `model.safetensors` SHA-256 `0d559766ce58…` (pinned in `MANIFEST.json`; the first 12 characters are shown in the app and printed on reports) |
 | Brain tumor classifier (pending) | public Hugging Face model bundle; identity (name + SHA-256 fingerprint + status) shown with each result |
 | Restricted-diffusion rule (pending) | built-in rule `dwi-rule-v3`, fingerprint `35bbe34a3ed4` (the SHA-256 of the rule's numbers; shown with each result) |

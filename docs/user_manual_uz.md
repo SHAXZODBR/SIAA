@@ -2,7 +2,7 @@
 
 # SIAA — Sentinel Medical AI · Rentgenolog shifokorlar uchun foydalanuvchi qo‘llanmasi
 
-Versiya 1.2.0 (ish stoli ilovasi va AI serveri) · Hujjat tahriri 2026-12
+Versiya 1.2.1 (ish stoli ilovasi va AI serveri) · Hujjat tahriri 2026-12
 
 ---
 

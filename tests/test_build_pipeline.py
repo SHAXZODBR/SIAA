@@ -59,6 +59,15 @@ def _guide(lang: str) -> str:
 UPLOAD_IF = "steps.bundle.outputs.have_bundle != '1'"
 
 
+def _uploads(*jobs: str) -> list[dict]:
+    return [s for job in jobs for s in _steps(job) if str(s.get("uses", "")).startswith("actions/upload-artifact")]
+
+
+def _installer_uploads() -> list[dict]:
+    """The artifact steps that carry an installer (the install test also uploads its screenshots)."""
+    return [s for s in _uploads("windows", "macos") if str(s["with"]["name"]).startswith("sentinel-")]
+
+
 # ---------------------------------------------------------------- workflow
 
 def test_workflow_parses_with_expected_triggers_and_runners():
@@ -129,9 +138,12 @@ def test_workflow_npm_scripts_exist_in_package_json():
 
 def test_artifact_paths_match_electron_builder_output_dir():
     out = _package_json()["build"]["directories"]["output"]
-    uploads = [s for job in ("windows", "macos") for s in _steps(job)
-               if str(s.get("uses", "")).startswith("actions/upload-artifact")]
+    uploads = _installer_uploads()
     assert len(uploads) == 2
+    # nothing but those two steps can carry a file out of the electron-builder output folder
+    for s in _uploads("windows", "macos"):
+        if s not in uploads:
+            assert f"desktop-app/{out}" not in s["with"]["path"] and "release" not in s["with"]["path"], s["with"]
     for s in uploads:
         assert s["with"]["path"].startswith(f"desktop-app/{out}/"), s["with"]["path"]
         assert s["with"]["if-no-files-found"] == "error"
@@ -511,10 +523,8 @@ def test_tests_job_runs_the_suite_and_gates_both_installer_jobs():
 
 def test_installer_artifacts_expire_after_one_day():
     """D7: the code repository is public — installers must not stay downloadable."""
-    uploads = [s for job in BUILDERS for s in _steps(job)
-               if str(s.get("uses", "")).startswith("actions/upload-artifact")]
-    assert len(uploads) == 2
-    for s in uploads:
+    assert len(_installer_uploads()) == 2
+    for s in _uploads(*BUILDERS):        # every artifact, the install test's screenshots included
         assert s["with"]["retention-days"] == 1, s["with"]
     # tag builds still only create DRAFT releases
     text = WORKFLOW.read_text(encoding="utf-8")
@@ -677,8 +687,12 @@ def test_model_bearing_installer_is_never_a_workflow_artifact():
     for job, ext in (("windows", "*.exe"), ("macos", "*.dmg")):
         steps = _steps(job)
         names = [s.get("name", s.get("uses", "")) for s in steps]
-        uploads = [s for s in steps if str(s.get("uses", "")).startswith("actions/upload-artifact")]
+        uploads = [s for s in _uploads(job) if str(s["with"]["name"]).startswith("sentinel-")]
         assert len(uploads) == 1, job
+        # the only other artifact a job may upload: the install test's pictures, never a file of the build
+        others = [s["with"] for s in _uploads(job) if s not in uploads]
+        assert [w["name"] for w in others] == (["install-test-screenshots"] if job == "windows" else []), job
+        assert all(w["path"].endswith(".png") and "release" not in w["path"] for w in others), others
         up = uploads[0]
         assert up["if"] == UPLOAD_IF, (job, up)
         assert "${{" not in up["with"]["name"] and up["with"]["name"].endswith("-NO-VALIDATED-MODEL"), up["with"]
@@ -1399,3 +1413,94 @@ def test_delivery_rehearsal_never_touches_the_repository_or_the_users_own_files(
     assert "GOOGLE_AI_KEY" in src                                                   # never passed on
     # what it prints: PASS / FAIL lines only, never the one-time passwords it reads
     assert "print(first_pw" not in src and "print(mp.group" not in src and "print(fp" not in src
+
+
+# ---------------------------------------------------------------- install test of the built installer
+
+def test_install_test_runs_last_on_windows_and_can_never_cost_a_build():
+    """packaging/install_test.ps1 installs, starts and uninstalls the installer that was just built.
+    It comes after every step that delivers the installer, and neither it nor its two follow-up
+    steps can turn the build red: a fault in the test must not cost a clinic its installer."""
+    steps = _steps("windows")
+    names = [str(s.get("name", "")) for s in steps]
+    test = next(i for i, s in enumerate(steps) if s.get("id") == "install_test")
+    delivered = [i for i, n in enumerate(names)
+                 if n in ("Upload installer artifact", "Attach to draft GitHub Release (tag builds)",
+                          "Build NSIS installer (electron-builder)")]
+    assert len(delivered) == 3 and test > max(delivered)
+    assert "packaging\\install_test.ps1" in steps[test]["run"] and "desktop-app\\release" in steps[test]["run"]
+    assert "if" not in steps[test], "runs only when the build before it succeeded"
+    assert steps[test]["timeout-minutes"] <= 90
+    after = steps[test:]
+    assert len(after) == 3, [s.get("name") for s in after]
+    for s in after:
+        assert s.get("continue-on-error") is True, s.get("name")
+    result, shots = after[1], after[2]
+    assert "GITHUB_STEP_SUMMARY" in result["run"] and "::warning" in result["run"]
+    assert result["env"] == {"INSTALL_TEST_OUTCOME": "${{ steps.install_test.outcome }}"}
+    assert shots["with"]["name"] == "install-test-screenshots" and shots["with"]["path"].endswith("*.png")
+    assert shots["with"]["if-no-files-found"] == "ignore"
+    for s in (result, shots):
+        assert s["if"].startswith("always() && steps.install_test.outcome != ''"), s["if"]
+    # the macOS job has no such step: the clinic PCs are Windows
+    assert not any(s.get("id") == "install_test" for s in _steps("macos"))
+
+
+def test_install_test_script_is_ascii_checks_what_the_guides_promise_and_prints_no_secret():
+    raw = (PACKAGING / "install_test.ps1").read_bytes()
+    assert max(raw) < 128, "plain ASCII: Cyrillic folder names are built from code points"
+    ps1 = raw.decode("ascii")
+    assert "#Requires -Version 7.0" in ps1
+    # the facts the administrator guide gives to the person who installs
+    for fact in ("sentinel-medical-ai", "logs\\backend.log", "FIRST-RUN ADMIN ACCOUNT CREATED",
+                 "password_change_required", "/auth/change_password", "sentinel.db",
+                 "resources\\backend\\sentinel-backend\\sentinel-backend.exe"):
+        assert fact in ps1, fact
+    assert "FIRST-RUN ADMIN ACCOUNT CREATED" in _text("src/utils/auth.py")
+    for lang in LANGS:
+        g = _guide(lang)
+        assert "\\logs\\backend.log" in g and "sentinel-medical-ai" in g and "FIRST-RUN ADMIN ACCOUNT CREATED" in g, lang
+    # silent, for the current user (an all-users install cannot import a model: admin guide, section 10)
+    assert "'/S /currentuser'" in ps1 and "/D=$Target" in ps1
+    # a folder name with a letter outside every single-byte code page a clinic PC may have
+    assert "0x049B" in ps1
+    # passwords: read from the log and chosen at random, never written to the output
+    assert "<hidden>" in ps1
+    secret = r"\$(oneTime|chosen|password)\b"
+    for text in re.findall(r'"[^"\n]*"', ps1):          # no text that is printed or thrown expands one
+        assert not re.search(secret, text), text
+    assert not re.search(r"(Write-Host|Write-Output|Ok|throw)\s+" + secret, ps1)
+    # the installer hooks the test relies on: silent answers that keep the data
+    nsh = _text("desktop-app/build/installer.nsh")
+    assert "/SD IDNO" in nsh and "/SD IDOK" in nsh
+    assert "sentinel-medical-ai" in nsh and "CreateDirectory" not in nsh
+
+
+def test_powershell_scripts_are_parsed_in_the_first_minute_of_the_run():
+    """No PowerShell on the Mac the scripts are written on: the test job, which gates both installer
+    jobs, parses every packaging/*.ps1 right after the checkout."""
+    steps = _steps("tests")
+    parse = next(i for i, s in enumerate(steps) if "PowerShell scripts parse" in str(s.get("name", "")))
+    assert parse == 1 and str(steps[0].get("uses", "")).startswith("actions/checkout")
+    assert steps[parse]["shell"] == "pwsh" and "continue-on-error" not in steps[parse]
+    run = steps[parse]["run"]
+    assert "Parser]::ParseFile" in run and "Get-ChildItem packaging -Filter *.ps1" in run and "throw" in run
+    assert sorted(p.name for p in PACKAGING.glob("*.ps1")) == [
+        "build_backend.ps1", "build_windows.ps1", "install_test.ps1", "smoke_backend.ps1"]
+
+
+def test_no_powershell_string_names_a_variable_right_before_a_colon():
+    """"$name: text" is a parse error in PowerShell (read as a drive-qualified variable). It is the
+    mistake that is easiest to make and that only the parser on the build machine reports."""
+    texts = {p.name: p.read_text(encoding="utf-8") for p in PACKAGING.glob("*.ps1")}
+    for job in ("tests", "windows"):
+        for s in _steps(job):
+            if "run" in s and (s.get("shell") == "pwsh" or job == "windows"):
+                texts[f"{job}: {s.get('name')}"] = s["run"]
+    assert len(texts) > 15
+    scopes = {"env", "script", "global", "local", "private", "using"}
+    for name, text in texts.items():
+        for string in re.findall(r'"(?:[^"`\n]|`.)*"', text):
+            for m in re.finditer(r"\$([A-Za-z_][A-Za-z0-9_]*):(?!:)", string):
+                assert m.group(1).lower() in scopes, (name, string)
+

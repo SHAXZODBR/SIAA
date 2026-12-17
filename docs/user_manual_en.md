@@ -1,6 +1,6 @@
 # SIAA — Sentinel Medical AI · User Manual for Radiologists
 
-Version 1.2.0 (desktop app and AI server) · Document revision 2026-12
+Version 1.2.1 (desktop app and AI server) · Document revision 2026-12
 
 ---
 

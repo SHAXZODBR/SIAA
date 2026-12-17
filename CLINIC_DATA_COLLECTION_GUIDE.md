@@ -368,6 +368,8 @@ rm -rf ./data/clinic_<name>
 
 ## 8. WHAT TO ASK FOR FROM THE CLINIC IT TEAM
 
+> **Superseded (December 2026).** Current procedure: `docs/admin_install_guide_en.md` and, for the archive link, `docs/pacs_setup_guide_en.md`. The list below is the August 2026 draft: the watch folder it names was never built (studies come in by opening a file or folder, or through the archive link), and the application's data folder is `%APPDATA%\sentinel-medical-ai\`.
+
 When you go to install Sentinel on a clinic PC, the IT person needs to:
 
 1. **Allow** Sentinel to listen on `127.0.0.1:8000` (Windows Firewall prompt — click Allow)

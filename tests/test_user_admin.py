@@ -64,13 +64,32 @@ def test_password_floor_is_eight_and_role_must_be_known(mgr):
     assert mgr.change_password(uid, PW, PW2) is True
 
 
-def test_changing_your_own_password_keeps_your_session(mgr):
-    uid = _add(mgr, "doctor")
+def test_changing_your_own_password_ends_the_sessions_opened_before(mgr):
+    """A sign-in made with a handed-over password must not outlive the owner's own choice: the
+    change ends every open session of the account, and the caller goes on with a new token. The
+    same password again is no change (whoever handed it over still knows it), and a wrong
+    current password is refused with a reason and written to the audit log."""
+    uid = _add(mgr, "doctor", must_change_password=True)
     payload = _payload(mgr, "doctor")
-    assert mgr.change_password(uid, PW, PW2) is True
+    with pytest.raises(UserAdminError) as refused:
+        mgr.change_own_password(uid, PW, PW)
+    assert refused.value.code == "password_unchanged"
+    assert mgr.login("doctor", PW)["must_change_password"] is True      # still the temporary one
     assert mgr.session_is_current(payload) is True
+
+    token_version = mgr.change_own_password(uid, PW, PW2)
+    assert mgr.session_is_current(payload) is False
+    assert mgr.session_is_current({**payload, "tv": token_version}) is True
     assert mgr.login("doctor", PW) is None
     assert mgr.login("doctor", PW2)["must_change_password"] is False
+
+    with pytest.raises(UserAdminError) as refused:
+        mgr.change_own_password(uid, "not-the-password", "Another-Pass-77")
+    assert (refused.value.code, refused.value.status) == ("wrong_password", 400)
+    assert "change_password_refused" in _actions(mgr)
+    with pytest.raises(UserAdminError) as refused:
+        mgr.change_own_password(uid, "not-the-password", "short")           # no guess is spent on it
+    assert refused.value.code == "password_too_short"
 
 
 def test_switching_off_blocks_sign_in_and_ends_the_session(mgr):
@@ -97,7 +116,9 @@ def test_role_change_ends_the_session_and_a_new_name_does_not(mgr):
     uid = _add(mgr, "doctor")
     payload = _payload(mgr, "doctor")
 
-    assert mgr.admin_update_user(uid, boss, full_name="  Dr. New Name ")["changed"] == ["name changed"]
+    old_name = {u["id"]: u["full_name"] for u in mgr.list_users()}[uid]
+    assert mgr.admin_update_user(uid, boss, full_name="  Dr. New Name ")["changed"] == [
+        f"name '{old_name}' -> 'Dr. New Name'"]                  # both names go to the audit log
     assert mgr.session_is_current(payload) is True
 
     out = mgr.admin_update_user(uid, boss, role="technician")
@@ -116,7 +137,7 @@ def test_an_installation_always_keeps_an_active_administrator(mgr):
         with pytest.raises(UserAdminError) as e:
             mgr.admin_update_user(boss, boss, **kw)
         assert (e.value.code, e.value.status) == ("cannot_change_self", 400)
-    assert mgr.admin_update_user(boss, boss, full_name="Chief")["changed"] == ["name changed"]
+    assert len(mgr.admin_update_user(boss, boss, full_name="Chief")["changed"]) == 1   # own name: allowed
 
     mgr.admin_update_user(second, boss, active=False)           # boss is now the only active admin
     for kw in ({"role": "radiologist"}, {"active": False}):
@@ -289,9 +310,20 @@ def test_reset_admin_password_command_runs_without_starting_the_server(tmp_path)
     env = {k: v for k, v in os.environ.items() if not k.startswith("SENTINEL_") and k != "GOOGLE_AI_KEY"}
     env["SENTINEL_DATA_DIR"] = str(tmp_path / "clinic")
     cmd = [sys.executable, str(REPO / "run_server.py"), "--reset-admin-password"]
+
+    # Run from another Windows account, or with another data folder, there is no database: the
+    # command must say so and create nothing, not report success on a database it has just made
+    # while the clinic's own stays as it was.
+    wrong_place = subprocess.run(cmd, cwd=REPO, env=env, capture_output=True, text=True, timeout=120)
+    assert wrong_place.returncode == 2, wrong_place.stdout + wrong_place.stderr[-2000:]
+    assert "NOTHING RECOVERED" in wrong_place.stdout and str(tmp_path / "clinic") in wrong_place.stdout
+    assert "ADMINISTRATOR ACCESS RECOVERED" not in wrong_place.stdout
+    assert not (tmp_path / "clinic").exists()
+
+    SentinelDB(str(tmp_path / "clinic" / "sentinel.db"))          # the database the application made
     first = subprocess.run(cmd, cwd=REPO, env=env, capture_output=True, text=True, timeout=120)
     assert first.returncode == 0, first.stderr[-2000:]
-    assert "ADMINISTRATOR ACCESS RECOVERED" in first.stdout
+    assert "ADMINISTRATOR ACCESS RECOVERED" in first.stdout and str(tmp_path / "clinic") in first.stdout
     assert "Uvicorn running" not in first.stdout + first.stderr
 
     def one_time(out: str) -> str:
@@ -313,6 +345,7 @@ def api(client):
     from src.inference import auth_routes
 
     auth_routes._FAILED_LOGINS.clear()
+    auth_routes._FAILED_UNKNOWN.clear()
     r = client.post("/auth/login", json={"username": "admin", "password": os.environ["SENTINEL_ADMIN_PASSWORD"]})
     assert r.status_code == 200, r.text
     admin = {"Authorization": f"Bearer {r.json()['access_token']}"}
@@ -345,6 +378,7 @@ def api(client):
     for uid in created:
         client.put(f"/auth/users/{uid}", headers=admin, json={"role": "technician", "active": False})
     auth_routes._FAILED_LOGINS.clear()
+    auth_routes._FAILED_UNKNOWN.clear()
 
 
 def _name(tag: str) -> str:
@@ -500,3 +534,120 @@ def test_five_wrong_passwords_pause_that_sign_in_name(client, api, monkeypatch):
         api.login(name, "wrong-password")
     clock["t"] += auth_routes.FAILED_LOGIN_WINDOW_S + 1
     assert api.login(name, "wrong-password").status_code == 401
+
+
+# ─── Findings of the independent review of 12 December 2026 ────────────────────────────────────
+
+def test_a_flood_of_made_up_names_does_not_lift_the_pause_of_a_real_account(client, api, monkeypatch):
+    """The table of wrong tries used to be emptied when it passed 2000 names, so 2001 sign-ins
+    with invented names wiped every running pause and the guessing went on at full speed. Names
+    of real accounts are now kept until their window ends; invented names live in a bounded
+    table of their own and still get the same answers."""
+    from src.inference import auth_routes
+
+    clock = {"t": 5000.0}
+    monkeypatch.setattr(auth_routes, "_now", lambda: clock["t"])
+    monkeypatch.setattr(auth_routes, "MAX_UNKNOWN_NAMES", 40)
+    name = _name("flood")
+    api.add(name)
+    for _ in range(auth_routes.MAX_FAILED_LOGINS):
+        assert api.login(name, "wrong-password").status_code == 401
+    assert api.login(name).status_code == 429
+
+    for i in range(3 * auth_routes.MAX_UNKNOWN_NAMES):
+        assert api.login(f"nobody.{i}", "x").status_code == 401
+        clock["t"] += 0.01
+    assert len(auth_routes._FAILED_UNKNOWN) <= auth_routes.MAX_UNKNOWN_NAMES    # memory stays bounded
+    assert api.login(name).status_code == 429                                   # and the pause holds
+
+    for _ in range(auth_routes.MAX_FAILED_LOGINS):                              # an invented name
+        assert api.login("nobody.at.all", "x").status_code == 401               # is answered like a real one
+    assert api.login("nobody.at.all", "x").status_code == 429
+
+
+def test_own_password_route_gives_reasons_counts_wrong_tries_and_starts_a_new_session(client, api, monkeypatch):
+    from src.inference import auth_routes
+
+    clock = {"t": 9000.0}
+    monkeypatch.setattr(auth_routes, "_now", lambda: clock["t"])
+    name = _name("own")
+    api.add(name)
+    before = api.bearer(name)
+
+    def change(headers: dict, old: str, new: str):
+        return client.post("/auth/change_password", headers=headers,
+                           json={"old_password": old, "new_password": new})
+
+    for new, reason in (("short", "password_too_short"), (PW, "password_unchanged")):
+        r = change(before, PW, new)
+        assert (r.status_code, r.json()["detail"]) == (400, reason)
+    r = change(before, PW, PW2)
+    assert r.status_code == 200 and r.json()["token_type"] == "bearer"
+    after = {"Authorization": f"Bearer {r.json()['access_token']}"}
+    assert client.get("/auth/me", headers=before).status_code == 401    # sessions opened before end
+    assert client.get("/auth/me", headers=after).status_code == 200     # the caller goes on with the new one
+
+    # A workstation left signed in: the current password cannot be guessed without limit.
+    for _ in range(auth_routes.MAX_FAILED_LOGINS):
+        r = change(after, "not-the-password", "Another-Pass-77")
+        assert (r.status_code, r.json()["detail"]) == (400, "wrong_password")
+        clock["t"] += 1
+    r = change(after, PW2, "Another-Pass-77")                           # even the right one waits now
+    assert (r.status_code, r.json()["detail"]) == (429, "too_many_attempts")
+    assert api.login(name, PW2).status_code == 429                      # the sign-in name waits as well
+    assert client.get("/auth/me", headers=after).status_code == 200     # the session itself goes on
+    clock["t"] += auth_routes.LOGIN_PAUSE_S
+    assert change(after, PW2, "Another-Pass-77").status_code == 200
+
+    actions = [e["action"] for e in client.get("/audit/log", headers=api.headers).json()["entries"]]
+    assert actions.count("change_password_refused") >= auth_routes.MAX_FAILED_LOGINS
+
+
+def test_two_administrators_cannot_lock_each_other_out_in_the_same_moment(mgr):
+    """Anna switches Boris off while Boris resets Anna's password. Both requests passed the role
+    check before either wrote; both succeeding leaves Boris off and Anna with a password only
+    Boris knows. Inside the write transaction the later request now finds its own session ended."""
+    anna, boris = _add(mgr, "anna", "admin"), _add(mgr, "boris", "admin")
+    anna_tv, boris_tv = _payload(mgr, "anna")["tv"], _payload(mgr, "boris")["tv"]
+    mgr.admin_reset_password(anna, boris, PW2, by_tv=boris_tv)          # Boris's request is written first
+    with pytest.raises(UserAdminError) as e:
+        mgr.admin_update_user(boris, anna, active=False, by_tv=anna_tv)
+    assert (e.value.code, e.value.status) == ("session_ended", 401)
+    assert {u["username"]: u["is_active"] for u in mgr.list_users()}["boris"] is True
+
+    carl, dina = _add(mgr, "carl", "admin"), _add(mgr, "dina", "admin")
+    carl_tv, dina_tv = _payload(mgr, "carl")["tv"], _payload(mgr, "dina")["tv"]
+    mgr.admin_update_user(dina, carl, active=False, by_tv=carl_tv)      # the other order
+    with pytest.raises(UserAdminError) as e:
+        mgr.admin_reset_password(carl, dina, PW2, by_tv=dina_tv)
+    assert e.value.code == "session_ended"
+    assert mgr.login("carl", PW)["user"]["role"] == "admin"             # Carl's own password still works
+
+
+def test_a_signed_report_keeps_the_name_it_was_signed_with(mgr):
+    """The signer's name used to be read from the account whenever the report was shown or
+    exported, so renaming an account rewrote the signer of every report it had signed. The name
+    is now stored with the signature; the rename goes to the audit log with both names."""
+    db = mgr.db
+    boss, doctor = _add(mgr, "boss", "admin"), _add(mgr, "doctor")
+    name_at_signing = {u["id"]: u["full_name"] for u in mgr.list_users()}[doctor]
+    study = db.create_study(patient_id="9000001", modality="MR", body_part="BRAIN")
+    signed = db.create_signed_report(study_id=study, signer_id=doctor, report_text="Synthetic report.",
+                                     language="en", sha256="0" * 64)
+    assert signed["signer_name"] == name_at_signing
+
+    mgr.admin_update_user(doctor, boss, full_name="Dr. Somebody Else")
+    row = db.get_reports_for_study(study)[0]
+    assert (row["signer_name"], row["signer_full_name"]) == (name_at_signing, name_at_signing)
+    assert db.get_report(signed["report_id"])["signer_name"] == name_at_signing
+    details = [r["details"] for r in db.get_audit_log(limit=50) if r["action"] == "user_update"]
+    assert details == [f"name '{name_at_signing}' -> 'Dr. Somebody Else'"]
+
+    # A report signed by an earlier version has no stored name. Opening the database fills it in
+    # once with the name the account has at that moment (no account could be renamed before).
+    conn = db._connect()
+    conn.execute("UPDATE reports SET signer_name=NULL")
+    conn.commit()
+    conn.close()
+    SentinelDB(str(db.db_path))
+    assert db.get_reports_for_study(study)[0]["signer_name"] == "Dr. Somebody Else"

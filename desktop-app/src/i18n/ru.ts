@@ -530,7 +530,7 @@ export const ru: Record<I18nKey, string> = {
   'license.mode.dev': 'Режим разработки — проверка лицензии отключена',
   'license.fingerprint': 'Отпечаток компьютера',
   'license.fingerprintHint': 'Отправьте этот отпечаток поставщику, чтобы получить license.dat, привязанный к этому компьютеру. Отпечаток вычисляет сам сервер ИИ.',
-  'license.fingerprintUnavailable': 'Отпечаток недоступен из оболочки приложения — на компьютере сервера выполните: python -m src.utils.license fingerprint',
+  'license.fingerprintUnavailable': 'Приложению не удалось прочитать отпечаток. Выполните на этом ПК: <папка установки>\\resources\\backend\\sentinel-backend\\sentinel-backend.exe --print-fingerprint (при установке из исходного кода: python -m src.utils.license fingerprint)',
   'license.fingerprintLoading': 'Вычисление отпечатка…',
   'license.import': 'Импортировать license.dat',
   'license.importHint': 'Файл копируется в папку данных приложения, которую сервер ИИ читает при запуске.',
@@ -688,4 +688,6 @@ export const ru: Record<I18nKey, string> = {
   'users.errGeneric': 'Изменение не сохранено',
   'login.accountDisabled': 'Эта учётная запись отключена. Обратитесь к администратору.',
   'login.tooManyAttempts': 'Слишком много неверных паролей. Подождите одну минуту и попробуйте снова.',
+  'login.wrongCurrentPassword': 'Текущий пароль указан неверно.',
+  'login.passwordUnchanged': 'Новый пароль должен отличаться от текущего.',
 };

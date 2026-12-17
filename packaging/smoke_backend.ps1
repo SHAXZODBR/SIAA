@@ -40,18 +40,18 @@ Write-Host "  fingerprint stable over three starts; built from: $FpSources"
 if (($FpSources -split ',') -notcontains 'machine_guid') { throw "the Windows fingerprint is not built from the MachineGuid (sources: $FpSources)" }
 if (($FpSources -split ',') -contains 'mac') { throw "the Windows fingerprint still contains a network address (sources: $FpSources)" }
 
-# Local recovery of administrator access (admin guide, "User management"): the packaged program
-# must do it on its own, without starting a server. The data folder here is the throw-away one,
-# and the one-time password it prints is not shown.
+# Local recovery of administrator access (admin guide, "User management"). A data folder without
+# a database is what the command meets when it is run from another Windows account or folder: it
+# must refuse (exit code 2) and create nothing, never report success on a database it just made.
 # The program writes its log lines to the error stream: Windows PowerShell 5.1 would stop the
 # script on the first of them while the preference is 'Stop', so it is relaxed for this one call.
 $ErrorActionPreference = 'Continue'
-$Recover = @(& $Exe --reset-admin-password 2>$null)
-$RecoverExit = $LASTEXITCODE
+$null = @(& $Exe --reset-admin-password 2>$null)
+$RefuseExit = $LASTEXITCODE
 $ErrorActionPreference = 'Stop'
-if ($RecoverExit -ne 0) { throw "--reset-admin-password failed in the packaged program (exit code $RecoverExit)" }
-if (-not ($Recover | Select-String -SimpleMatch 'ADMINISTRATOR ACCESS RECOVERED')) { throw '--reset-admin-password did not recover an administrator account' }
-Write-Host '  administrator recovery command works in the packaged program'
+if ($RefuseExit -ne 2) { throw "--reset-admin-password on an empty data folder: exit code $RefuseExit (expected 2, a refusal)" }
+if (Test-Path (Join-Path $DataDir 'sentinel.db')) { throw '--reset-admin-password created a database in an empty data folder' }
+Write-Host '  recovery refuses a data folder without a database'
 
 $Proc = Start-Process -FilePath $Exe -ArgumentList @('--host', '127.0.0.1', '--port', "$Port") `
     -PassThru -NoNewWindow -RedirectStandardOutput $Log -RedirectStandardError $ErrLog
@@ -109,6 +109,17 @@ try {
     $Bad = @(Get-Content -Path $Log, $ErrLog -ErrorAction SilentlyContinue | Select-String -SimpleMatch 'unrecognized arguments').Count
     if ($Bad -ne 0) { throw "a helper call reached the server's argument parser" }
     Write-Host '  one start-up, no process left behind'
+
+    # Now the data folder holds the database the server made: the packaged program must recover
+    # administrator access on its own, without starting a server. The one-time password it prints
+    # is not shown. (Error stream relaxed for this one call, as above.)
+    $ErrorActionPreference = 'Continue'
+    $Recover = @(& $Exe --reset-admin-password 2>$null)
+    $RecoverExit = $LASTEXITCODE
+    $ErrorActionPreference = 'Stop'
+    if ($RecoverExit -ne 0) { throw "--reset-admin-password failed in the packaged program (exit code $RecoverExit)" }
+    if (-not ($Recover | Select-String -SimpleMatch 'ADMINISTRATOR ACCESS RECOVERED')) { throw '--reset-admin-password did not recover an administrator account' }
+    Write-Host '  administrator recovery command works in the packaged program'
     Write-Host 'SMOKE OK'
 } finally {
     if (-not $Proc.HasExited) { Stop-Process -Id $Proc.Id -Force -ErrorAction SilentlyContinue }

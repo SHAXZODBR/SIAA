@@ -127,8 +127,8 @@ def test_cors_preflight_allows_put(api):
 
 
 def test_app_version_is_1_1_0(api, settings_dir):
-    assert srv.APP_VERSION == "1.2.0"
-    assert api.get("/health").json()["version"] == "1.2.0"
+    assert srv.APP_VERSION == "1.2.1"
+    assert api.get("/health").json()["version"] == "1.2.1"
 
 
 # ─── analysis honours the setting: brain panel ─────────────────────────────
@@ -308,4 +308,4 @@ def test_analyze_auto_hidden_pending_returns_requires_review(api, monkeypatch, s
     assert body["rejection_reason"] == "no_validated_detector"
     assert body["findings"] == [] and body["normal"] is False
     assert body["overall_impression"] == srv._NO_VALIDATED_NOTES["ru"]
-    assert body["app_version"] == "1.2.0"
+    assert body["app_version"] == "1.2.1"

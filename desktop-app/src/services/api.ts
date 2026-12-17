@@ -56,6 +56,10 @@ inferenceAPI.interceptors.response.use(
       // Session expired / token rejected — back to the login screen.
       useAppStore.getState().clearAuth();
     }
+    if (status === 403 && (error.response?.data as any)?.detail === 'password_change_required') {
+      // The server lets a session with a temporary password do one thing: replace it.
+      useAppStore.getState().setMustChangePassword(true);
+    }
     return Promise.reject(error);
   },
 );
@@ -127,10 +131,28 @@ export async function login(username: string, password: string): Promise<LoginRe
 }
 
 export async function changePassword(oldPassword: string, newPassword: string): Promise<void> {
-  await inferenceAPI.post('/auth/change_password', {
+  const res = await inferenceAPI.post('/auth/change_password', {
     old_password: oldPassword,
     new_password: newPassword,
   });
+  // A password change ends every open session of the account, this one included (a sign-in made
+  // earlier with a handed-over password must not go on working). The answer carries the session
+  // to continue with.
+  const token = res.data?.access_token;
+  if (typeof token === 'string' && token) useAppStore.setState({ authToken: token });
+}
+
+/** Why POST /auth/change_password refused, as a message for the person at the form. */
+export function changePasswordErrorKey(e: unknown): I18nKey {
+  const info = describeApiError(e);
+  if (info.code === 'network') return 'health.aiServerDown';
+  switch (info.detail) {
+    case 'wrong_password': return 'login.wrongCurrentPassword';
+    case 'password_unchanged': return 'login.passwordUnchanged';
+    case 'password_too_short': return 'login.passwordTooShort';
+    case 'too_many_attempts': return 'login.tooManyAttempts';
+    default: return 'login.changeFailed';
+  }
 }
 
 // ----- Health ---------------------------------------------------------------

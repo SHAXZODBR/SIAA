@@ -2,7 +2,7 @@
 
 # SIAA — Sentinel Medical AI · Pilot baholash protokoli (2–3 oy)
 
-Versiya 1.2.0 · Hujjat tahriri 2026-12
+Versiya 1.2.1 · Hujjat tahriri 2026-12
 
 ## 1. Maqsad
 
@@ -126,7 +126,7 @@ Agar 2-mezon bajarilmasa, model qayta tasdiqlanmaguncha ushbu klinikada ustuvorl
 ```
 PILOT BAHOLASH HISOBOTI — Sentinel Medical AI
 Klinika: ____________   Davr: ______ – ______   Pilot rahbari: ____________
-Dasturiy ta’minot versiyasi: 1.2.0   Triaj modeli barmoq izi: ____________   O‘sma modeli barmoq izi: ____________
+Dasturiy ta’minot versiyasi: 1.2.1   Triaj modeli barmoq izi: ____________   O‘sma modeli barmoq izi: ____________
 
 1. Kiritish: tahlil qilingan tekshiruvlar ___ ; baholangan ___ (normal ___ / patologik ___); qo‘llanilmaydi ___ (sabablari)
 2. Triaj detektori: sezgirlik ___ (95 % IO ___–___); spetsifiklik ___ (95 % IO ___–___); PPV ___; NPV ___; belgilash darajasi ___

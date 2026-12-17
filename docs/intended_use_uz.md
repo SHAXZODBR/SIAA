@@ -2,7 +2,7 @@
 
 # SIAA — Sentinel Medical AI · Mo‘ljallangan foydalanish to‘g‘risidagi bayonot
 
-Versiya 1.2.0 · Hujjat tahriri 2026-12
+Versiya 1.2.1 · Hujjat tahriri 2026-12
 
 ## Mo‘ljallangan foydalanish
 
@@ -57,7 +57,7 @@ Sentinel Medical AI faqat qaror qabul qilishga yordam beradi. **Malakali rentgen
 
 | Element | Identifikator |
 |---|---|
-| Ish stoli ilovasi / AI serveri | 1.2.0 (kirish ekranida, holat panelida, `/health` da va har bir PDF da ko‘rsatiladi) |
+| Ish stoli ilovasi / AI serveri | 1.2.1 (kirish ekranida, holat panelida, `/health` da va har bir PDF da ko‘rsatiladi) |
 | Tasdiqlangan triaj modeli | `models/brain_triage_finetuned` — `model.safetensors` SHA-256 `0d559766ce58…` (`MANIFEST.json` da qayd etilgan; dastlabki 12 ta belgi ilovada ko‘rsatiladi va hisobotlarda chop etiladi) |
 | Bosh miya o‘smasi klassifikatori (tasdiqlash kutilmoqda) | ommaviy Hugging Face model to‘plami; identifikatori (nom + SHA-256 barmoq izi + holat) har bir natija bilan ko‘rsatiladi |
 | Diffuziya cheklanishi qoidasi (tasdiqlash kutilmoqda) | ichki qoida `dwi-rule-v3`, barmoq izi `35bbe34a3ed4` (qoida raqamlarining SHA-256 qiymati; har bir natija bilan ko‘rsatiladi) |

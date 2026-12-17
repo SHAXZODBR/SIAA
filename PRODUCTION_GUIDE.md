@@ -67,9 +67,9 @@
 - `desktop-app/package.json` configured for `electron-builder` NSIS target
 - **Custom NSIS hooks** (`build/installer.nsh`):
   - Medical disclaimer screen at install
-  - Creates user-data dirs (`%APPDATA%/Sentinel Medical AI/`)
-  - Post-install activation prompt
-  - Optional data preservation on uninstall
+  - After the install: a message with the first steps (first sign-in, licence)
+  - Creates no folder: the application keeps its data in `%APPDATA%\sentinel-medical-ai\` and makes that folder at first start
+  - On uninstall asks whether to delete that Windows user's data (default: keep); an update never asks and never deletes
 - **EULA** (`build/license.txt`) — clinic-grade, references Uzbek law
 - **macOS DMG** + entitlements also configured (.plist for hardened runtime)
 
@@ -318,6 +318,8 @@ python -m src.utils.license issue \
 ## ░░░ PHASE 3 — NEXT 2 WEEKS (Pilot the trial) ░░░
 
 ### Step 3.1: Install at the clinic (1-hour visit)
+
+> **Superseded (December 2026).** The steps below describe the 1.0.0 installer and no longer match the product. Follow `docs/admin_install_guide_en.md` (sections 3 to 5) and rehearse with `docs/windows_laptop_test_en.md`. What changed: the data folder is `%APPDATA%\sentinel-medical-ai\`; the first sign-in is `admin` with a one-time password from `logs\backend.log` in that folder; the licence and the model are imported inside the application (*Preferences → License*), nothing is copied into a folder by hand.
 1. Bring laptop + USB stick with the installer
 2. Run `Sentinel Medical AI Setup 1.0.0.exe`
 3. Click through installer → it creates `%APPDATA%\Sentinel Medical AI\`

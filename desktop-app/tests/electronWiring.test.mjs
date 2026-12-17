@@ -85,8 +85,8 @@ test('no_validated_detector is rendered as the localized note, not the raw code'
   assert.equal((sidebar.match(/rejectionReasonKey\(/g) || []).length, 2);
 });
 
-test('desktop version is 1.2.0', () => {
-  assert.equal(JSON.parse(readText('package.json')).version, '1.2.0');
+test('desktop version is 1.2.1', () => {
+  assert.equal(JSON.parse(readText('package.json')).version, '1.2.1');
 });
 
 test('toasts are stacked above every modal so in-dialog actions show feedback', () => {

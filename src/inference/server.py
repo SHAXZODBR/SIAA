@@ -66,7 +66,7 @@ from src.utils.offline import OFFLINE
 
 # Server/app version reported in /health and stamped on every analysis
 # (desktop-app/package.json carries the same number for the UI build).
-APP_VERSION = "1.2.0"
+APP_VERSION = "1.2.1"
 
 # All mutable state (DB, logs, corrections, JWT secret) lives under DATA_DIR.
 # Wire the logger before anything else imports (auth_routes creates the default
@@ -517,9 +517,10 @@ async def lifespan(app: FastAPI):
                 from src.utils.license import get_license_path
                 logger.warning(
                     "  Server will run in DEMO MODE (10 analyses/day). "
-                    "To unlock, run: python -m src.utils.license fingerprint, "
-                    "send the fingerprint to the vendor, save license.dat to "
-                    f"{get_license_path()}"
+                    "To unlock: in the application open Preferences -> License, send the "
+                    "fingerprint shown there to the vendor and import the license.dat you "
+                    f"receive (it is kept at {get_license_path()}). From a source checkout the "
+                    "fingerprint is printed by: python -m src.utils.license fingerprint"
                 )
         except Exception as e:
             # Fail CLOSED: any license-check error drops to demo-limited mode,
@@ -1613,8 +1614,9 @@ def _enforce_license_or_demo_limit():
         raise HTTPException(
             status_code=402,
             detail=(
-                'Demo limit reached (10 analyses/day). Activate a license to '
-                'continue. Run: python -m src.utils.license fingerprint'
+                'Demo limit reached (10 analyses/day). To continue, activate a license: '
+                'in the application open Preferences -> License, send the fingerprint shown '
+                'there to your supplier and import the license.dat you receive.'
             ),
         )
     state.demo_calls_today += 1
@@ -3673,7 +3675,7 @@ def sign_report(
     signer = {
         'id': user.get('sub'),
         'username': signer_row.get('username') or user.get('username') or '',
-        'full_name': signer_row.get('full_name') or user.get('username') or '',
+        'full_name': row.get('signer_name') or signer_row.get('full_name') or user.get('username') or '',
     }
     _audit(user, 'sign_report', 'report', row['report_id'],
            details=f"study={req.study_id}; lang={language}; sha256={sha[:12]}", request=request)
@@ -3963,8 +3965,8 @@ async def attach_report_pdf(
     else:
         study = db.get_study(report['study_id']) or {}
         signer_row = db.get_user(report.get('signer_id') or '') or {}
-        signer_name = (signer_row.get('full_name') or signer_row.get('username')
-                       or user.get('username') or 'signer')
+        signer_name = (report.get('signer_name') or signer_row.get('full_name')
+                       or signer_row.get('username') or user.get('username') or 'signer')
         meta = {
             'patient_id': study.get('patient_id'),
             'patient_name': study.get('patient_name'),

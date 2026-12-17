@@ -1,6 +1,6 @@
 # Sentinel Medical AI — klinikangiz uchun bosh miya MRT triaji
 
-*SIAA Medical AI, Toshkent · dastur versiyasi 1.2.0 · bir sahifalik qisqacha tavsif*
+*SIAA Medical AI, Toshkent · dastur versiyasi 1.2.1 · bir sahifalik qisqacha tavsif*
 
 ## Bu nima
 

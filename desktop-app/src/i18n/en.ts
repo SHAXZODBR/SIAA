@@ -530,7 +530,7 @@ export const en = {
   'license.mode.dev': 'Development — license check bypassed',
   'license.fingerprint': 'Machine fingerprint',
   'license.fingerprintHint': 'Send this fingerprint to the vendor to receive a license.dat bound to this machine. It is computed by the AI server itself.',
-  'license.fingerprintUnavailable': 'Fingerprint unavailable from the desktop shell — on the server machine run: python -m src.utils.license fingerprint',
+  'license.fingerprintUnavailable': 'The application could not read the fingerprint. On this PC run: <install folder>\\resources\\backend\\sentinel-backend\\sentinel-backend.exe --print-fingerprint (from a source checkout: python -m src.utils.license fingerprint)',
   'license.fingerprintLoading': 'Computing fingerprint…',
   'license.import': 'Import license.dat',
   'license.importHint': 'Copies the file into the application data folder that the AI server reads at start-up.',
@@ -688,6 +688,8 @@ export const en = {
   'users.errGeneric': 'The change was not saved',
   'login.accountDisabled': 'This account is switched off. Ask your administrator.',
   'login.tooManyAttempts': 'Too many wrong passwords. Wait one minute and try again.',
+  'login.wrongCurrentPassword': 'The current password is not right.',
+  'login.passwordUnchanged': 'Choose a password that differs from the current one.',
 } satisfies Record<string, string>;
 
 /**

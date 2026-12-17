@@ -2,7 +2,8 @@ import React, { useCallback, useEffect, useState } from 'react';
 import { useAppStore } from '../store/appStore';
 import { useT } from '../i18n';
 import {
-  changePassword, listUsers, createUser, updateUser, resetUserPassword, userAdminFailure, describeApiError,
+  changePassword, changePasswordErrorKey, listUsers, createUser, updateUser, resetUserPassword,
+  userAdminFailure, describeApiError,
 } from '../services/api';
 import { isAdminRole } from '../services/adminTools';
 import {
@@ -73,6 +74,7 @@ function MyAccountCard() {
     const problem = passwordProblem(newPassword);
     if (problem) { setError(t(problem)); return; }
     if (newPassword !== confirm) { setError(t('login.passwordsDiffer')); return; }
+    if (newPassword === oldPassword) { setError(t('login.passwordUnchanged')); return; }
     setSaving(true);
     try {
       await changePassword(oldPassword, newPassword);
@@ -81,7 +83,7 @@ function MyAccountCard() {
     } catch (err) {
       const info = describeApiError(err);
       console.warn('change password failed:', info.code);
-      setError(info.code === 'network' ? t('health.aiServerDown') : t('login.changeFailed'));
+      setError(t(changePasswordErrorKey(err)));
     } finally {
       setSaving(false);
     }
@@ -132,13 +134,26 @@ function MyAccountCard() {
 /** A temporary password just set for `username`: shown until the administrator closes it. */
 interface HandOver { username: string; password: string }
 
+/**
+ * The one-time password is shown exactly once, so it must outlive this screen: Esc, a click
+ * outside Preferences or another section unmounts the card, and the account would keep a
+ * password nobody saw. It is held here, in memory only (never in the saved settings), for the
+ * administrator who created it, until they dismiss it or the application closes.
+ */
+let pendingHandOver: (HandOver & { by: string }) | null = null;
+
 function AccountsCard() {
   const { currentUser, addNotification } = useAppStore();
   const t = useT();
   const [users, setUsers] = useState<AdminUser[]>([]);
   const [state, setState] = useState<'loading' | 'ready' | 'error'>('loading');
   const [adding, setAdding] = useState(false);
-  const [handOver, setHandOver] = useState<HandOver | null>(null);
+  const [handOver, setHandOverState] = useState<HandOver | null>(
+    pendingHandOver && pendingHandOver.by === (currentUser?.id ?? '') ? pendingHandOver : null);
+  const setHandOver = (h: HandOver | null) => {
+    pendingHandOver = h ? { ...h, by: currentUser?.id ?? '' } : null;
+    setHandOverState(h);
+  };
   /** id of the row with an open form, and which one */
   const [rowForm, setRowForm] = useState<{ id: string; kind: 'reset' | 'off' } | null>(null);
   const [busy, setBusy] = useState(false);

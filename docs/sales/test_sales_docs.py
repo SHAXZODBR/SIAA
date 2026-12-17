@@ -442,7 +442,7 @@ def test_checklist_names_the_contracted_delivery_mechanics(lang):
                 "license.dat", "brain_triage_finetuned_<identity>_<fp8>.zip", "README_admin_ru.txt",
                 "README_admin_en.txt", "license_model_key_missing", "models.brain_triage.identity",
                 "bundle_not_for_this_machine", "/health", "ai_settings.show_pending_detectors", "license.mode",
-                "/audit/verify", "AI DRAFT — NOT SIGNED", "1.2.0", f"vendor_provisioning_{lang}.md"):
+                "/audit/verify", "AI DRAFT — NOT SIGNED", "1.2.1", f"vendor_provisioning_{lang}.md"):
         assert tok in t, (lang, tok)
 
 

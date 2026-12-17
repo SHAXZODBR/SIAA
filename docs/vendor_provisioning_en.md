@@ -1,6 +1,6 @@
 # SIAA — Sentinel Medical AI · Vendor Provisioning: per-clinic licence and model delivery
 
-Version 1.2.0 · Document revision 2026-11 · **Internal — vendor staff only, never give this document to a clinic**
+Version 1.2.1 · Document revision 2026-11 · **Internal — vendor staff only, never give this document to a clinic**
 
 This is the vendor-side procedure that turns a clinic PC's machine fingerprint into a signed licence plus a copy of the validated triage model that only that PC can decrypt. The clinic-side half of the procedure is §5.3–§5.4 of the admin guide (`admin_install_guide_en.md`); the Russian version of this document is `vendor_provisioning_ru.md`.
 
@@ -101,7 +101,7 @@ Order matters: the key is derived from the licence, so the bundle cannot be impo
 The installation is complete only when all four agree:
 
 1. The notification after the import shows the identity — equal to `<identity12>` in the zip name.
-2. `http://127.0.0.1:8000/health` on the clinic PC: `"status": "ok"`, `models.brain_triage.loaded: true`, `license.mode: "licensed"`, `version: "1.2.0"`.
+2. `http://127.0.0.1:8000/health` on the clinic PC: `"status": "ok"`, `models.brain_triage.loaded: true`, `license.mode: "licensed"`, `version: "1.2.1"`.
 3. *Preferences → AI models* lists *Study triage — normal vs abnormal (local)* with the same 12-character fingerprint and status *Validated*.
 4. A test study analysed and exported to PDF carries the same model identity in the footer.
 

@@ -77,6 +77,21 @@ def test_login_contract(probe):
     assert login["must_change_password"] is True     # env-seeded admin must rotate it
 
 
+def test_a_temporary_password_opens_only_its_own_replacement(probe):
+    """Server-side, for every client: with the first-run or a handed-over password a session can
+    read /auth/me and change the password, nothing else; the same password again is refused; and
+    the change ends every session opened with the temporary password."""
+    temp = probe["temporary_session"]
+    assert temp["me"] == 200
+    assert temp["studies"] == [403, "password_change_required"]
+    assert temp["users"] == 403
+    assert temp["same_password_again"] == [400, "password_unchanged"]
+    assert probe["own_password"] == {"status": 200, "new_token": True, "old_token_after": 401}
+    ua = probe["user_admin"]
+    assert ua["studies_with_the_handed_over_password"] == 403
+    assert (ua["own_password"], ua["handed_over_session_after"]) == (200, 401)
+
+
 def test_bearer_token_accepted(probe):
     assert probe["me_bearer"] == 200
     assert probe["studies_bearer"] == 200

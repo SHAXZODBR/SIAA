@@ -105,11 +105,15 @@ export default function Sidebar() {
 
   const uploading = progress.phase !== 'idle';
   const serverReady = !!health && health.reachable && health.status === 'ok';
+  // Why a study cannot be loaded right now. A server that answers but has no validated model
+  // (a new install before the licence and the model are imported) is running: say what is true.
+  const notReadyKey: I18nKey = !health?.reachable ? 'health.aiServerDown'
+    : health.status === 'error' ? 'health.aiServerError' : 'health.aiServerDegraded';
 
   // Menu / palette / ⌘O requests open the same hidden inputs as the buttons.
   useEffect(() => {
     if (!uploadRequest || uploading) return;
-    if (!serverReady) { addNotification({ type: 'error', title: t('health.aiServerDown') }); return; }
+    if (!serverReady) { addNotification({ type: 'error', title: t(notReadyKey) }); return; }
     (uploadRequest.kind === 'folder' ? folderInputRef : fileInputRef).current?.click();
   }, [uploadRequest?.nonce]);
 
@@ -399,7 +403,7 @@ export default function Sidebar() {
             <button
               onClick={() => folderInputRef.current?.click()}
               disabled={!serverReady}
-              title={serverReady ? t('worklist.uploadStudy') : t('health.aiServerDown')}
+              title={serverReady ? t('worklist.uploadStudy') : t(notReadyKey)}
               className="py-2 bg-accent-600 hover:bg-accent-500 disabled:bg-ink-700 disabled:text-ink-500 disabled:cursor-not-allowed text-white text-xs font-medium rounded-md transition-all flex items-center justify-center gap-1.5 shadow-sm"
             >
               <svg className="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor">
@@ -410,7 +414,7 @@ export default function Sidebar() {
             <button
               onClick={() => fileInputRef.current?.click()}
               disabled={!serverReady}
-              title={serverReady ? t('worklist.uploadStudy') : t('health.aiServerDown')}
+              title={serverReady ? t('worklist.uploadStudy') : t(notReadyKey)}
               className="py-2 bg-ink-800 hover:bg-ink-700 disabled:bg-ink-800/50 disabled:text-ink-600 disabled:cursor-not-allowed text-ink-100 text-xs font-medium rounded-md transition-all flex items-center justify-center gap-1.5 border border-ink-700"
             >
               <svg className="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor">
@@ -422,7 +426,7 @@ export default function Sidebar() {
         )}
 
         <div className="text-[10px] text-ink-500 text-center">
-          {serverReady ? t('worklist.dropHint') : t('health.aiServerDown')}
+          {serverReady ? t('worklist.dropHint') : t(notReadyKey)}
         </div>
       </div>
     </div>

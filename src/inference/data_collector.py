@@ -44,7 +44,6 @@
 import os
 import json
 import hashlib
-import cv2
 import numpy as np
 from pathlib import Path
 from datetime import datetime
@@ -52,7 +51,7 @@ from typing import Optional
 from loguru import logger
 
 from src.pipeline.dicom_loader import load_dicom
-from src.pipeline.preprocessor import preprocess_study
+from src.pipeline.preprocessor import preprocess_study, write_png
 
 
 class TrainingDataCollector:
@@ -154,7 +153,7 @@ class TrainingDataCollector:
             processed = preprocess_study(study, target_size=512)
             img_uint8 = (processed * 255).clip(0, 255).astype(np.uint8)
             img_path = self.images_dir / f"{anon_id}.png"
-            cv2.imwrite(str(img_path), img_uint8)
+            write_png(img_path, img_uint8)    # not cv2.imwrite: see write_png (non-ASCII folders on Windows)
 
             # Build label entry (anonymized)
             entry = {

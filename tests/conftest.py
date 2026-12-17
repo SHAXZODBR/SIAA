@@ -54,6 +54,24 @@ def study_dcm_paths() -> list[Path]:
     return sorted(STUDY_DIR.rglob("*.dcm"))
 
 
+@pytest.fixture(scope="session", autouse=True)
+def _shared_administrator_has_chosen_a_password():
+    """The in-process server keeps the administrator that SENTINEL_ADMIN_PASSWORD seeded. A real
+    administrator replaces that temporary password at the first sign-in, and until then the server
+    lets the session do nothing else (tests/test_auth.py proves that rule against a fresh server).
+    The in-process tests are about everything after that moment, and several modules sign in with
+    the seeded password, so the "temporary" mark is cleared once here and the password stays."""
+    from src.inference import auth_routes
+
+    conn = auth_routes.db._connect()
+    try:
+        conn.execute("UPDATE users SET must_change_password=0 WHERE username='admin'")
+        conn.commit()
+    finally:
+        conn.close()
+    yield
+
+
 @pytest.fixture(scope="session")
 def client():
     """App under TestClient with the lifespan run (models + engines loaded)."""

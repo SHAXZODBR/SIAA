@@ -1,6 +1,6 @@
 # SIAA — Sentinel Medical AI · Installation and Administration Guide (Hospital IT)
 
-Version 1.2.0 · Document revision 2026-12
+Version 1.2.1 · Document revision 2026-12
 
 This guide is for the IT administrator of the clinic. The radiologist-facing manual is `user_manual_en.md`.
 
@@ -223,7 +223,7 @@ When sending logs to the vendor, send `sentinel_*.log` / `backend.log` only; nev
 1. Back up the data directory (§6.1).
 2. Run the new installer over the old version (Windows) or replace the app bundle (macOS). The data directory is untouched.
 3. Start the app once as admin. The database **migrates itself** (new columns are added; nothing is dropped). Check `/health` → `version` and the login-screen version.
-4. The desktop app and the server carry the same version number (1.2.0 at this revision); the version is printed on every PDF.
+4. The desktop app and the server carry the same version number (1.2.1 at this revision); the version is printed on every PDF.
 5. **Clinic flavour:** the update replaces the program folder, including the imported model — import the same model bundle again (§5.4) and check that `/health` returns `"status": "ok"`. A full-flavour installer brings its model with it and encrypts it again at first start (§8.3).
 
 ### 8.2 Model update — the MANIFEST and the release gate
@@ -291,7 +291,7 @@ Set these for the server process (in a packaged build the desktop shell already 
 Start with **`GET http://127.0.0.1:8000/health`** (open it in a browser on the PC; no login needed). It returns:
 
 ```json
-{ "status": "ok" | "degraded" | "error", "version": "1.2.0", "device": "cpu",
+{ "status": "ok" | "degraded" | "error", "version": "1.2.1", "device": "cpu",
   "auth_required": true, "offline": true,
   "ai_settings": { "show_pending_detectors": false, "source": "default" },
   "dicom_decoders": { "ok": true, "syntaxes": { "JPEG Lossless SV1": "ok", "JPEG 2000 Lossless": "ok", "…": "ok" } },
@@ -352,10 +352,11 @@ It does **not** contain images or previews, the database, `license.dat`, `jwt_se
 Rules the server enforces:
 
 - A password has at least 8 characters. Passwords are stored as bcrypt hashes; nobody, the vendor included, can read one back.
+- A temporary password (first start, new account, reset, recovery) opens one thing only: the form that replaces it. Until then the server refuses everything else for that session, and the new password must differ from the temporary one. Changing a password ends every session of that account that was already open.
 - An administrator cannot change their own role, switch off their own account or reset their own password in this list: another administrator does it, and one's own password is changed with *Change my password*. So the installation always keeps an active administrator. Keep **two** administrator accounts.
-- Every change is written to the audit log (`register`, `user_update`, `user_reset_password`, `login_refused`, `admin_recovery`) with the administrator who made it. A password is never logged.
-- After five wrong passwords in a row for one sign-in name, further tries for that name wait one minute.
-- Give each doctor a personal account: the signature on a report is the account that signed it.
+- Every change is written to the audit log (`register`, `user_update`, `user_reset_password`, `login_refused`, `change_password_refused`, `admin_recovery`) with the administrator who made it; a changed name is recorded with the old and the new one. A password is never logged.
+- After five wrong passwords in a row for one sign-in name, further tries for that name wait one minute. A wrong current password in *Change my password* counts the same way.
+- Give each doctor a personal account: the signature on a report is the account that signed it. A signed report keeps the name the account had at signing, also when the account is renamed later.
 
 ### 11.1 Nobody can sign in as an administrator
 
@@ -365,7 +366,7 @@ Close the application, then run this on the clinic PC as the Windows user who no
 & "<install>\resources\backend\sentinel-backend\sentinel-backend.exe" --reset-admin-password
 ```
 
-It prints the sign-in name of the oldest administrator account and a new one-time password, switches that account on and ends its sessions. Sign in and choose a new password. The audit log records the recovery (`admin_recovery`). If the PC uses another data folder (`SENTINEL_DATA_DIR`), set the same variable first. Whoever can run programs under that Windows account can do this, just as they could copy the database file: protect the Windows account and the disk (§12).
+It prints the sign-in name of the oldest administrator account and a new one-time password, switches that account on and ends its sessions. Sign in and choose a new password. The audit log records the recovery (`admin_recovery`). The answer names the data folder it worked on. If it says *NOTHING RECOVERED*, it was started under another Windows account or data folder and found no database there: nothing was changed, so run it as the user who works with the application. If the PC uses another data folder (`SENTINEL_DATA_DIR`), set the same variable first. Whoever can run programs under that Windows account can do this, just as they could copy the database file: protect the Windows account and the disk (§12).
 
 ### 11.2 The same through the API
 
@@ -416,9 +417,9 @@ The installer described in §3 is produced by the GitHub Actions workflow `.gith
 
 ### 13.1 Triggering the build and collecting the installer
 
-1. GitHub → **Actions** → **Build installers** → **Run workflow** (any branch), or push a tag of the form `v1.2.0` — tag builds additionally attach the installers to a *draft* GitHub Release (it stays a draft until a person publishes it). *Run workflow* has one input, `include_validated_model` (ticked by default): untick it to build the **clinic flavour** (§3) — the step *Restore validated triage model* is skipped and the job summary says so. Tag builds always include the model: on a `v*` tag the restore runs with `--require`, so a missing model fails the build instead of producing a model-less installer.
+1. GitHub → **Actions** → **Build installers** → **Run workflow** (any branch), or push a tag of the form `v1.2.1` — tag builds additionally attach the installers to a *draft* GitHub Release (it stays a draft until a person publishes it). *Run workflow* has one input, `include_validated_model` (ticked by default): untick it to build the **clinic flavour** (§3) — the step *Restore validated triage model* is skipped and the job summary says so. Tag builds always include the model: on a `v*` tag the restore runs with `--require`, so a missing model fails the build instead of producing a model-less installer.
 2. Wait for the *Windows installer (NSIS x64)* job to finish (it is slow: Python dependencies with CPU-only PyTorch 2.11.0 / torchvision 0.26.0, PyInstaller, models, installer compression).
-3. Where the installer appears depends on whether it contains the validated model — the repository is public, and a workflow artifact can be downloaded by any signed-in GitHub user. **Full flavour:** only from a `v*` tag build, attached to the tag's *draft* GitHub Release (**Releases** → the draft → `Sentinel Medical AI Setup 1.2.0.exe`; a draft is visible only to people with write access to the repository; once published, a release of this public repository can be downloaded by anyone, so do not publish a draft that still holds the full installer). Re-running the workflow of a tag whose release was already published (or *Run workflow* on that tag) uploads nothing and fails: the full installer only ever goes into a *draft* release — build it under a new `v*` tag. It is never uploaded as a workflow artifact: a *Run workflow* on a branch with `include_validated_model` ticked is a rehearsal — it builds and smoke-tests, uploads nothing and says so in the job summary. **Clinic flavour:** on the run page, **Artifacts** → `sentinel-windows-x64-NO-VALIDATED-MODEL` — a zip containing `Sentinel Medical AI Setup 1.2.0.exe` (electron-builder writes it to `desktop-app/release/`). Artifacts are kept for **1 day** only (`retention-days: 1`): download the installer right after the run and store it with the release records.
+3. Where the installer appears depends on whether it contains the validated model — the repository is public, and a workflow artifact can be downloaded by any signed-in GitHub user. **Full flavour:** only from a `v*` tag build, attached to the tag's *draft* GitHub Release (**Releases** → the draft → `Sentinel Medical AI Setup 1.2.1.exe`; a draft is visible only to people with write access to the repository; once published, a release of this public repository can be downloaded by anyone, so do not publish a draft that still holds the full installer). Re-running the workflow of a tag whose release was already published (or *Run workflow* on that tag) uploads nothing and fails: the full installer only ever goes into a *draft* release — build it under a new `v*` tag. It is never uploaded as a workflow artifact: a *Run workflow* on a branch with `include_validated_model` ticked is a rehearsal — it builds and smoke-tests, uploads nothing and says so in the job summary. **Clinic flavour:** on the run page, **Artifacts** → `sentinel-windows-x64-NO-VALIDATED-MODEL` — a zip containing `Sentinel Medical AI Setup 1.2.1.exe` (electron-builder writes it to `desktop-app/release/`). Artifacts are kept for **1 day** only (`retention-days: 1`): download the installer right after the run and store it with the release records.
 4. Without the validated model the artifact is named `sentinel-windows-x64-NO-VALIDATED-MODEL`. That is the **clinic flavour** when you built it on purpose (`include_validated_model` unticked): hand it out only together with the per-PC model bundle and licence (§5.4, `docs/vendor_provisioning_en.md`). If you expected the full flavour from a branch build, the `MODEL_BUNDLE_TOKEN` secret is missing or cannot read the models repository (13.2) — such an install reports `/health` → `"status": "degraded"` until a bundle is imported. A `v*` tag build fails in that case instead.
 
 ### 13.2 Secrets: the validated model and code signing
